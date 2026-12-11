@@ -10,6 +10,11 @@ from pydantic import BaseModel, Field
 
 from backend.testing.cobol_runner import DEFAULT_CASES_PATH, load_test_cases
 from backend.testing.equivalence_engine import run_equivalence_suite
+from backend.testing.github_publisher import (
+    PublishRequest,
+    PublishResponse,
+    publish_to_github,
+)
 from backend.testing.semgrep_scanner import scan_java_code
 
 MAX_REPAIR_ATTEMPTS = 2
@@ -195,3 +200,9 @@ def run_testing_pipeline(
 def test_migrated_java(request: TestRequest) -> UnifiedResponse:
     """Run equivalence verification and Semgrep scan for migrated Java code."""
     return run_testing_pipeline(request)
+
+
+@router.post("/publish", response_model=PublishResponse)
+def publish_migrated_java(request: PublishRequest) -> PublishResponse:
+    """Publish migrated Java code and report to a GitHub branch and Pull Request."""
+    return publish_to_github(request)

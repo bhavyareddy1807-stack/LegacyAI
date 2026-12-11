@@ -2,8 +2,11 @@
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import httpx
 
+from backend.testing import github_publisher
 from backend.testing import router as testing_router
+from backend.testing.github_publisher import PublishRequest, publish_to_github
 from backend.testing.router import TestRequest, run_testing_pipeline
 from backend.testing.semgrep_scanner import SemgrepScanResult, scan_java_code
 from backend.tests.test_java_runner import VALID_LOAN_JAVA
@@ -151,3 +154,92 @@ def test_semgrep_scanner_graceful_fallback_when_missing(monkeypatch):
     assert result.findings == []
     assert len(result.warnings) == 1
     assert "skipping" in result.warnings[0].lower()
+
+
+def test_publish_missing_github_token(monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    client = _create_test_client()
+    response = client.post(
+        "/api/publish",
+        json={
+            "repo_owner": "acme",
+            "repo_name": "legacy-repo",
+            "branch": "migrated-java",
+            "java_code": VALID_LOAN_JAVA,
+            "report_markdown": "# Equivalence Report\nAll 4/4 tests passed.",
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["success"] is False
+    assert payload["stage"] == "publishing"
+    assert payload["status"] == "failed"
+    assert "GITHUB_TOKEN" in payload["errors"][0]
+
+
+def test_publish_to_github_success_with_mock_transport():
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "GET" and path == "/repos/acme/legacy-repo":
+            return httpx.Response(200, json={"default_branch": "main"})
+        if request.method == "GET" and path == "/repos/acme/legacy-repo/git/ref/heads/main":
+            return httpx.Response(200, json={"object": {"sha": "base123"}})
+        if request.method == "POST" and path == "/repos/acme/legacy-repo/git/refs":
+            return httpx.Response(201, json={"ref": "refs/heads/migrated-java"})
+        if request.method == "GET" and "/contents/" in path:
+            return httpx.Response(404, json={"message": "Not Found"})
+        if request.method == "PUT" and "/contents/" in path:
+            return httpx.Response(201, json={"commit": {"sha": "commit456"}})
+        if request.method == "POST" and path == "/repos/acme/legacy-repo/pulls":
+            return httpx.Response(
+                201, json={"html_url": "https://github.com/acme/legacy-repo/pull/42"}
+            )
+        return httpx.Response(404, json={"message": f"Unexpected {request.method} {path}"})
+
+    res = publish_to_github(
+        PublishRequest(
+            repo_owner="acme",
+            repo_name="legacy-repo",
+            branch="migrated-java",
+            java_code=VALID_LOAN_JAVA,
+            report_markdown="# Report\n100% pass",
+        ),
+        token="ghp_test_token",
+        transport=httpx.MockTransport(handler),
+    )
+    assert res.success is True
+    assert res.stage == "publishing"
+    assert res.status == "completed"
+    assert res.data["pr_url"] == "https://github.com/acme/legacy-repo/pull/42"
+    assert res.data["files_committed"] == [
+        "migrated/LoanCalculator.java",
+        "migrated/MIGRATION_REPORT.md",
+    ]
+
+
+def test_post_api_publish_route(monkeypatch):
+    monkeypatch.setattr(
+        testing_router,
+        "publish_to_github",
+        lambda req: github_publisher.PublishResponse(
+            success=True,
+            stage="publishing",
+            status="completed",
+            data={"pr_url": "https://github.com/acme/legacy-repo/pull/99", "branch": req.branch},
+        ),
+    )
+    client = _create_test_client()
+    response = client.post(
+        "/api/publish",
+        json={
+            "repo_owner": "acme",
+            "repo_name": "legacy-repo",
+            "branch": "migrated-java",
+            "java_code": VALID_LOAN_JAVA,
+            "report_markdown": "# Report",
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["success"] is True
+    assert payload["data"]["pr_url"] == "https://github.com/acme/legacy-repo/pull/99"
