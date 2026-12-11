@@ -4,59 +4,55 @@
 
        DATA DIVISION.
        WORKING-STORAGE SECTION.
-       01  WS-ARGS             PIC X(100) VALUE SPACES.
-       01  WS-SCORE-STR        PIC X(10)  VALUE SPACES.
-       01  WS-AMOUNT-STR       PIC X(20)  VALUE SPACES.
-       01  WS-YEARS-STR        PIC X(10)  VALUE SPACES.
-       01  WS-CREDIT-SCORE     PIC 9(3)   VALUE 0.
-       01  WS-LOAN-AMOUNT      PIC 9(7)V99 VALUE 0.
-       01  WS-LOAN-YEARS       PIC 9(2)   VALUE 0.
-       01  WS-RATE             PIC 9(2)V99 VALUE 0.
-       01  WS-SURCHARGE        PIC 9(5)V99 COMP-3 VALUE 0.
-       01  WS-TOTAL-INTEREST   PIC 9(9)V99 COMP-3 VALUE 0.
-       01  WS-DISP-RATE        PIC Z9.99.
-       01  WS-DISP-INTEREST    PIC ZZZ,ZZZ,ZZ9.99.
+       01 WS-PRINCIPAL        PIC 9(7)V99 VALUE ZERO.
+       01 WS-ANNUAL-RATE      PIC 9(3)V99 VALUE ZERO.
+       01 WS-MONTHS           PIC 9(4)    VALUE ZERO.
+       01 WS-MONTHLY-RATE     PIC 9(2)V9(8) VALUE ZERO.
+       01 WS-FACTOR           PIC 9(5)V9(8) VALUE ZERO.
+       01 WS-MONTHLY-PAY      PIC 9(7)V99 VALUE ZERO.
+       01 WS-TOTAL-PAY        PIC 9(8)V99 VALUE ZERO.
+       01 WS-TOTAL-INT        PIC 9(8)V99 VALUE ZERO.
+
+       01 OUT-MONTHLY-PAY     PIC 9(6).99.
+       01 OUT-TOTAL-PAY       PIC 9(7).99.
+       01 OUT-TOTAL-INT       PIC 9(7).99.
 
        PROCEDURE DIVISION.
        MAIN-PARA.
-           PERFORM READ-CLI-ARGS
-           PERFORM CALC-RATE
-           PERFORM CALC-INTEREST
-           PERFORM DISPLAY-RESULTS
-           STOP RUN.
+           ACCEPT WS-PRINCIPAL
+           ACCEPT WS-ANNUAL-RATE
+           ACCEPT WS-MONTHS
 
-       READ-CLI-ARGS.
-           ACCEPT WS-ARGS FROM COMMAND-LINE
-           UNSTRING WS-ARGS DELIMITED BY ALL SPACES
-               INTO WS-SCORE-STR WS-AMOUNT-STR WS-YEARS-STR
-           END-UNSTRING
-           COMPUTE WS-CREDIT-SCORE = FUNCTION NUMVAL(WS-SCORE-STR)
-           COMPUTE WS-LOAN-AMOUNT = FUNCTION NUMVAL(WS-AMOUNT-STR)
-           COMPUTE WS-LOAN-YEARS = FUNCTION NUMVAL(WS-YEARS-STR).
-
-       CALC-RATE.
-           EVALUATE TRUE
-               WHEN WS-CREDIT-SCORE >= 750
-                   MOVE 4.50 TO WS-RATE
-               WHEN WS-CREDIT-SCORE >= 650
-                   MOVE 6.00 TO WS-RATE
-               WHEN OTHER
-                   MOVE 8.50 TO WS-RATE
-           END-EVALUATE.
-
-       CALC-INTEREST.
-           IF WS-LOAN-AMOUNT > 50000.00
-               MOVE 500.00 TO WS-SURCHARGE
-           ELSE
-               MOVE 0.00 TO WS-SURCHARGE
+           IF WS-MONTHS = 0
+               DISPLAY "ERROR: TERM MUST BE POSITIVE"
+               STOP RUN
            END-IF
-           COMPUTE WS-TOTAL-INTEREST ROUNDED =
-               (WS-LOAN-AMOUNT * (WS-RATE / 100) * WS-LOAN-YEARS)
-               + WS-SURCHARGE
-           END-COMPUTE.
 
-       DISPLAY-RESULTS.
-           MOVE WS-RATE TO WS-DISP-RATE
-           MOVE WS-TOTAL-INTEREST TO WS-DISP-INTEREST
-           DISPLAY "RATE: " WS-DISP-RATE "%"
-           DISPLAY "TOTAL INTEREST: $" WS-DISP-INTEREST.
+           IF WS-ANNUAL-RATE = 0
+               COMPUTE WS-MONTHLY-PAY ROUNDED =
+                   WS-PRINCIPAL / WS-MONTHS
+           ELSE
+               COMPUTE WS-MONTHLY-RATE =
+                   (WS-ANNUAL-RATE / 100) / 12
+               COMPUTE WS-FACTOR =
+                   (1 + WS-MONTHLY-RATE) ** WS-MONTHS
+               COMPUTE WS-MONTHLY-PAY ROUNDED =
+                   WS-PRINCIPAL *
+                   (WS-MONTHLY-RATE * WS-FACTOR) /
+                   (WS-FACTOR - 1)
+           END-IF
+
+           COMPUTE WS-TOTAL-PAY ROUNDED =
+               WS-MONTHLY-PAY * WS-MONTHS
+           COMPUTE WS-TOTAL-INT ROUNDED =
+               WS-TOTAL-PAY - WS-PRINCIPAL
+
+           MOVE WS-MONTHLY-PAY TO OUT-MONTHLY-PAY
+           MOVE WS-TOTAL-PAY   TO OUT-TOTAL-PAY
+           MOVE WS-TOTAL-INT   TO OUT-TOTAL-INT
+
+           DISPLAY "MONTHLY PAYMENT: " OUT-MONTHLY-PAY
+           DISPLAY "TOTAL PAYMENT: "   OUT-TOTAL-PAY
+           DISPLAY "TOTAL INTEREST: "  OUT-TOTAL-INT
+
+           STOP RUN.

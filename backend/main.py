@@ -1,28 +1,32 @@
-"""Minimal FastAPI application entry point for LegacyX-AI."""
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from backend.testing.router import router as testing_router
 
-from backend.agents.router import router as agents_router
-
-app = FastAPI(
-    title="LegacyX-AI Backend",
-    version="0.1.0",
-    description="COBOL-to-Java modernization, review, and repair API.",
-)
+app = FastAPI(title="LegacyX AI API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "*"],
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(agents_router)
+app.include_router(testing_router)
 
+# Auto-mount Member 2 & Member 3 routers once merged into main
+try:
+    from backend.analysis.router import router as analysis_router
+    app.include_router(analysis_router)
+except ImportError:
+    pass
+
+try:
+    from backend.agents.router import router as agents_router
+    app.include_router(agents_router)
+except ImportError:
+    pass
 
 @app.get("/health")
-def health_check() -> dict:
-    """Basic health probe for local development."""
-    return {"status": "ok"}
+def health_check():
+    return {"status": "ok", "service": "LegacyX AI"}

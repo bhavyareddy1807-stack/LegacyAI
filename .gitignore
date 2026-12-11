@@ -1,9 +1,33 @@
+# Python
 __pycache__/
 *.py[cod]
-.pytest_cache/
+*$py.class
 .venv/
 venv/
-node_modules/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Compiled binaries & Java artifacts
 *.exe
 *.class
-.env
+*.jar
+*.o
+*.obj
+*.dll
+*.so
+*.dylib
+
+# Testing temporary workspace
+backend/testing/workspace_temp/
+
+# Local setup logs & OS files
+InstallationLog.txt
+.DS_Store
+Thumbs.db
+desktop.ini
