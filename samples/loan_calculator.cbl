@@ -1,0 +1,58 @@
+       IDENTIFICATION DIVISION.
+       PROGRAM-ID. LOAN-CALCULATOR.
+       AUTHOR. LEGACYX-AI.
+
+       DATA DIVISION.
+       WORKING-STORAGE SECTION.
+       01 WS-PRINCIPAL        PIC 9(7)V99 VALUE ZERO.
+       01 WS-ANNUAL-RATE      PIC 9(3)V99 VALUE ZERO.
+       01 WS-MONTHS           PIC 9(4)    VALUE ZERO.
+       01 WS-MONTHLY-RATE     PIC 9(2)V9(8) VALUE ZERO.
+       01 WS-FACTOR           PIC 9(5)V9(8) VALUE ZERO.
+       01 WS-MONTHLY-PAY      PIC 9(7)V99 VALUE ZERO.
+       01 WS-TOTAL-PAY        PIC 9(8)V99 VALUE ZERO.
+       01 WS-TOTAL-INT        PIC 9(8)V99 VALUE ZERO.
+
+       01 OUT-MONTHLY-PAY     PIC 9(6).99.
+       01 OUT-TOTAL-PAY       PIC 9(7).99.
+       01 OUT-TOTAL-INT       PIC 9(7).99.
+
+       PROCEDURE DIVISION.
+       MAIN-PARA.
+           ACCEPT WS-PRINCIPAL
+           ACCEPT WS-ANNUAL-RATE
+           ACCEPT WS-MONTHS
+
+           IF WS-MONTHS = 0
+               DISPLAY "ERROR: TERM MUST BE POSITIVE"
+               STOP RUN
+           END-IF
+
+           IF WS-ANNUAL-RATE = 0
+               COMPUTE WS-MONTHLY-PAY ROUNDED =
+                   WS-PRINCIPAL / WS-MONTHS
+           ELSE
+               COMPUTE WS-MONTHLY-RATE =
+                   (WS-ANNUAL-RATE / 100) / 12
+               COMPUTE WS-FACTOR =
+                   (1 + WS-MONTHLY-RATE) ** WS-MONTHS
+               COMPUTE WS-MONTHLY-PAY ROUNDED =
+                   WS-PRINCIPAL *
+                   (WS-MONTHLY-RATE * WS-FACTOR) /
+                   (WS-FACTOR - 1)
+           END-IF
+
+           COMPUTE WS-TOTAL-PAY ROUNDED =
+               WS-MONTHLY-PAY * WS-MONTHS
+           COMPUTE WS-TOTAL-INT ROUNDED =
+               WS-TOTAL-PAY - WS-PRINCIPAL
+
+           MOVE WS-MONTHLY-PAY TO OUT-MONTHLY-PAY
+           MOVE WS-TOTAL-PAY   TO OUT-TOTAL-PAY
+           MOVE WS-TOTAL-INT   TO OUT-TOTAL-INT
+
+           DISPLAY "MONTHLY PAYMENT: " OUT-MONTHLY-PAY
+           DISPLAY "TOTAL PAYMENT: "   OUT-TOTAL-PAY
+           DISPLAY "TOTAL INTEREST: "  OUT-TOTAL-INT
+
+           STOP RUN.
