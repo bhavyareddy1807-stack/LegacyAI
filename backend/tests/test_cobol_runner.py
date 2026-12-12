@@ -59,3 +59,38 @@ def test_run_cobol_fallback_missing_expected_output_fails():
     assert result.mode == "fallback"
     assert result.returncode == 1
     assert result.error is not None
+
+
+def test_run_cobol_in_memory_executes_arbitrary_cobol_programs():
+    hello_src = (
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. HELLO.\n"
+        "       PROCEDURE DIVISION.\n"
+        '           DISPLAY "HELLO WORLD".\n'
+        "           STOP RUN.\n"
+    )
+    hello_res = run_cobol(cobol_source=hello_src, stdin_data="", force_fallback=True)
+    assert hello_res.success is True
+    assert hello_res.mode == "in_memory"
+    assert hello_res.returncode == 0
+    assert hello_res.stdout.strip() == "HELLO WORLD"
+
+    add_src = (
+        "       IDENTIFICATION DIVISION.\n"
+        "       PROGRAM-ID. ADDITION.\n"
+        "       DATA DIVISION.\n"
+        "       WORKING-STORAGE SECTION.\n"
+        "       01 WS-A PIC 9(5).\n"
+        "       01 WS-B PIC 9(5).\n"
+        "       01 WS-SUM PIC 9(6).\n"
+        "       PROCEDURE DIVISION.\n"
+        "           ACCEPT WS-A.\n"
+        "           ACCEPT WS-B.\n"
+        "           COMPUTE WS-SUM = WS-A + WS-B.\n"
+        '           DISPLAY "SUM=" WS-SUM.\n'
+        "           STOP RUN.\n"
+    )
+    add_res = run_cobol(cobol_source=add_src, stdin_data="100\n5\n", force_fallback=True)
+    assert add_res.success is True
+    assert add_res.mode == "in_memory"
+    assert add_res.stdout.strip() == "SUM=105"

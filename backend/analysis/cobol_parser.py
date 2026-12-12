@@ -40,6 +40,9 @@ SUPPORTED_STATEMENTS = {
     "WRITE",
     "OPEN",
     "CLOSE",
+    "INITIATE",
+    "GENERATE",
+    "TERMINATE",
     "INITIALIZE",
     "SET",
     "CONTINUE",
@@ -554,6 +557,12 @@ def parse_cobol_source(
                     current_data_section = sec_match.group(1).upper()
                     continue
 
+                if re.match(r"^(?:FD|SD|RD)\b", cleaned, re.IGNORECASE):
+                    flush_data_item()
+                    if not cleaned.endswith("."):
+                        pending_data_lines.append((line_num, cleaned))
+                    continue
+
                 if is_continuation and pending_data_lines:
                     pending_data_lines.append((line_num, cleaned))
                 elif DATA_ITEM_PATTERN.match(cleaned):
@@ -561,16 +570,28 @@ def parse_cobol_source(
                     pending_data_lines.append((line_num, cleaned))
                 elif pending_data_lines:
                     pending_data_lines.append((line_num, cleaned))
+                elif current_data_section in {"FILE", "REPORT"}:
+                    # Standard FD/RD clauses (RECORD CONTAINS, REPORT IS, PAGE LIMIT, etc.)
+                    continue
                 else:
                     warnings.append(
                         f"Line {line_num}: Unrecognized DATA DIVISION line '{cleaned}'."
                     )
 
                 if cleaned.endswith("."):
-                    flush_data_item()
+                    if pending_data_lines and re.match(
+                        r"^(?:FD|SD|RD)\b", pending_data_lines[0][1], re.IGNORECASE
+                    ):
+                        pending_data_lines = []
+                    else:
+                        flush_data_item()
                 continue
 
             if current_division == "PROCEDURE":
+                if re.match(r"^END\s+PROGRAM\b", cleaned, re.IGNORECASE):
+                    flush_statement()
+                    continue
+
                 sec_match = SECTION_PATTERN.match(cleaned)
                 if sec_match:
                     flush_statement()

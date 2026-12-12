@@ -221,11 +221,24 @@ def build_dependency_graph(
         }
 
     raw_paragraphs = parsed_cobol.get("paragraphs")
+    raw_statements = parsed_cobol.get("statements")
     if not isinstance(raw_paragraphs, list) or not raw_paragraphs:
-        warnings.append(
-            "No PROCEDURE DIVISION paragraphs found; dependency graph is empty."
-        )
-        raw_paragraphs = []
+        if isinstance(raw_statements, list) and raw_statements:
+            start_ln = _safe_int(raw_statements[0].get("line"), 1)
+            end_ln = _safe_int(raw_statements[-1].get("line"), start_ln)
+            raw_paragraphs = [
+                {
+                    "name": "MAIN-PROCEDURE",
+                    "start_line": start_ln,
+                    "end_line": end_ln,
+                    "statements": raw_statements,
+                }
+            ]
+        else:
+            warnings.append(
+                "No PROCEDURE DIVISION paragraphs found; dependency graph is empty."
+            )
+            raw_paragraphs = []
 
     raw_variables = parsed_cobol.get("variables")
     variable_meta: Dict[str, Dict[str, Any]] = {}

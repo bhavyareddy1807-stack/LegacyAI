@@ -113,9 +113,11 @@ async def migrate_endpoint(req: StageRequest) -> UnifiedResponse:
         run_migration,
         cobol_code=cobol_code,
         extracted_rules=req.extracted_rules,
+        file_name=req.file_name,
         cache_payload={
             "cobol_code": cobol_code,
             "extracted_rules": req.extracted_rules or [],
+            "file_name": req.file_name,
         },
     )
 
@@ -153,6 +155,7 @@ async def repair_endpoint(req: StageRequest) -> UnifiedResponse:
         findings=req.findings,
         test_errors=req.test_errors or "",
         attempt_count=req.attempt_count,
+        file_name=req.file_name,
         cache_payload={
             "cobol_code": cobol_code,
             "java_code": java_code,

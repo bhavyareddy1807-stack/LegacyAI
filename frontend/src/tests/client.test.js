@@ -69,6 +69,24 @@ describe('API client Live FastAPI integration & error resilience', () => {
     expect(result.errors[0]).toMatch(/HTTP 500/);
   });
 
+  it('falls back to sample data when backend is unreachable (network error)', async () => {
+    const networkError = Object.assign(new Error('Network Error'), {
+      code: 'ERR_NETWORK',
+    });
+    vi.spyOn(apiClient, 'post').mockRejectedValueOnce(networkError);
+
+    const result = await runStage(
+      'migration',
+      { repo_path: '../samples', file_name: 'loan_calculator.cbl' },
+      false
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.stage).toBe('migration');
+    expect(result.status).toBe('completed');
+    expect(result.data.java_code).toMatch(/class LoanCalculator/);
+  });
+
   it('normalizes both array and string line ranges in usePipeline', () => {
     expect(normalizeLineRange([20, 28])).toEqual([20, 28]);
     expect(normalizeLineRange('20-28')).toEqual([20, 28]);

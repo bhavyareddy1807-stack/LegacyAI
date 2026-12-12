@@ -18,8 +18,10 @@ frontend/dist/
 
 # Environment variables & secrets
 .env
+backend/.env
 .env.*
 !.env.example
+!backend/.env.example
 
 # Compiled binaries & Java artifacts
 *.exe

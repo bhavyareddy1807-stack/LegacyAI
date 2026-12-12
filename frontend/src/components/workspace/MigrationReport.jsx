@@ -213,6 +213,55 @@ export function MigrationReport({
     doc.save(pdfName);
   };
 
+  const handleDownloadDockerBundle = () => {
+    const className = (activeRun.javaFileName || 'MigratedProgram.java').replace(/\.java$/, '');
+    const bundleContent = [
+      '# Legacy AI — Ready-to-Build Deployment Package (Dockerfile + pom.xml)',
+      '',
+      '=== Dockerfile ===',
+      'FROM eclipse-temurin:21-jdk-alpine AS build',
+      'WORKDIR /app',
+      'COPY pom.xml .',
+      'COPY src ./src',
+      'RUN apk add --no-cache maven && mvn -B -DskipTests clean package',
+      '',
+      'FROM eclipse-temurin:21-jre-alpine',
+      'WORKDIR /app',
+      'COPY --from=build /app/target/*.jar app.jar',
+      'EXPOSE 8080',
+      'ENTRYPOINT ["java", "-jar", "app.jar"]',
+      '',
+      '=== pom.xml ===',
+      '<project xmlns="http://maven.apache.org/POM/4.0.0"',
+      '         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
+      '         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">',
+      '  <modelVersion>4.0.0</modelVersion>',
+      '  <groupId>com.legacyai.modernized</groupId>',
+      `  <artifactId>${className.toLowerCase()}</artifactId>`,
+      '  <version>1.0.0</version>',
+      '  <properties>',
+      '    <maven.compiler.source>17</maven.compiler.source>',
+      '    <maven.compiler.target>17</maven.compiler.target>',
+      '    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>',
+      '  </properties>',
+      '  <dependencies>',
+      '    <dependency>',
+      '      <groupId>org.springframework.boot</groupId>',
+      '      <artifactId>spring-boot-starter-web</artifactId>',
+      '      <version>3.3.5</version>',
+      '    </dependency>',
+      '    <dependency>',
+      '      <groupId>org.springframework.boot</groupId>',
+      '      <artifactId>spring-boot-starter-data-jpa</artifactId>',
+      '      <version>3.3.5</version>',
+      '    </dependency>',
+      '  </dependencies>',
+      '</project>',
+    ].join('\n');
+
+    downloadTextFile('legacy-ai-build-docker-bundle.txt', bundleContent);
+  };
+
   return (
     <div className="space-y-6">
       <div>
@@ -421,6 +470,15 @@ export function MigrationReport({
             >
               <Download className="w-4 h-4" />
               Download Java (.java)
+            </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleDownloadDockerBundle}
+            >
+              <Download className="w-4 h-4" />
+              Download Build &amp; Docker Bundle
             </Button>
           </div>
         </div>

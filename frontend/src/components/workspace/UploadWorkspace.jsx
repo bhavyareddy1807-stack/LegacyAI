@@ -7,63 +7,27 @@ import {
   AlertCircle,
   CheckCircle2,
   RefreshCw,
+  GitBranch,
+  Loader2,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
+import { fetchGithubRepoLegacyFiles, fetchGithubRawFile } from '../../api/client';
 
-const ALLOWED_EXTENSIONS = ['.cob', '.cbl', '.cpy'];
+const ALLOWED_EXTENSIONS = ['.cob', '.cbl', '.cpy', '.for', '.f90'];
 
-const LOAN_CALCULATOR_SAMPLE = `       IDENTIFICATION DIVISION.
-       PROGRAM-ID. LOAN-CALCULATOR.
-
+const SAMPLE_COBOL_PLACEHOLDER = `       IDENTIFICATION DIVISION.
+       PROGRAM-ID. PAYROLL-CALC.
        DATA DIVISION.
        WORKING-STORAGE SECTION.
-       01 WS-CREDIT-SCORE PIC 9(3).
-       01 WS-LOAN-AMOUNT PIC 9(7)V99.
-       01 WS-LOAN-YEARS PIC 9(2).
-       01 WS-INTEREST-RATE PIC 9V99.
-       01 WS-MONTHLY-INTEREST PIC 9(7)V99.
-       01 WS-TOTAL-INTEREST PIC 9(9)V99.
-       01 WS-SURCHARGE PIC 9(5)V99.
-       01 WS-RESULT PIC 9(9)V99.
-       01 WS-ACCOUNT-ID PIC X(10).
-       01 WS-PACKED-AMOUNT PIC S9(7)V99 COMP-3.
-
+       01 WS-HOURS         PIC 9(3) VALUE 40.
+       01 WS-RATE          PIC 9(4)V99 VALUE 55.00.
+       01 WS-GROSS-PAY     PIC 9(7)V99 VALUE 0.
        PROCEDURE DIVISION.
-       MAIN-PROCESS.
-           ACCEPT WS-CREDIT-SCORE
-           ACCEPT WS-LOAN-AMOUNT
-           ACCEPT WS-LOAN-YEARS
-           PERFORM CALCULATE-INTEREST
-           PERFORM CALCULATE-SURCHARGE
-           DISPLAY WS-RESULT
-           STOP RUN.
-
-       CALCULATE-INTEREST.
-           IF WS-CREDIT-SCORE >= 750
-               MOVE 4.5 TO WS-INTEREST-RATE
-           ELSE
-               IF WS-CREDIT-SCORE >= 650
-                   MOVE 6.0 TO WS-INTEREST-RATE
-               ELSE
-                   MOVE 8.5 TO WS-INTEREST-RATE
-               END-IF
-           END-IF
-           COMPUTE WS-MONTHLY-INTEREST ROUNDED =
-               WS-LOAN-AMOUNT * WS-INTEREST-RATE / 1200
-           COMPUTE WS-TOTAL-INTEREST ROUNDED =
-               WS-MONTHLY-INTEREST * WS-LOAN-YEARS * 12
-           MOVE WS-TOTAL-INTEREST TO WS-RESULT.
-
-       CALCULATE-SURCHARGE.
-           IF WS-LOAN-AMOUNT > 50000
-               COMPUTE WS-SURCHARGE = WS-LOAN-AMOUNT * 0.01
-               ADD WS-SURCHARGE TO WS-RESULT
-           ELSE
-               MOVE 0 TO WS-SURCHARGE
-           END-IF.`;
-
-const SAMPLE_COBOL_PLACEHOLDER = LOAN_CALCULATOR_SAMPLE;
+       MAIN-LOGIC.
+           COMPUTE WS-GROSS-PAY = WS-HOURS * WS-RATE.
+           DISPLAY "GROSS=" WS-GROSS-PAY.
+           STOP RUN.`;
 
 function formatBytes(bytes) {
   if (!bytes) return '0 B';
@@ -81,25 +45,18 @@ export function UploadWorkspace({
   onFilesChange = () => {},
   pastedCobolCode = '',
   onPastedCodeChange = () => {},
+  targetLanguage = 'Java (Spring Boot)',
+  onTargetLanguageChange = () => {},
   onStartMigration = () => {},
   isRunning = false,
 }) {
   const fileInputRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [isReadingFiles, setIsReadingFiles] = useState(false);
   const [validationError, setValidationError] = useState('');
-
-  const readFileText = (file) => {
-    if (typeof file.text === 'function') {
-      return file.text();
-    }
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-      reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
-      reader.readAsText(file);
-    });
-  };
+  const [githubUrl, setGithubUrl] = useState('');
+  const [isFetchingRepo, setIsFetchingRepo] = useState(false);
+  const [repoContext, setRepoContext] = useState(null);
+  const [activeRepoPath, setActiveRepoPath] = useState('');
 
   const processFileList = async (fileList) => {
     setValidationError('');
@@ -109,44 +66,44 @@ export function UploadWorkspace({
     const invalid = incoming.filter((file) => !hasValidExtension(file.name));
     if (invalid.length > 0) {
       setValidationError(
-        `Unsupported file type: ${invalid.map((f) => f.name).join(', ')}. Accepted extensions: .cob, .cbl, .cpy.`
+        `Unsupported file type: ${invalid.map((f) => f.name).join(', ')}. Accepted extensions: .cob, .cbl, .cpy, .for, .f90.`
       );
       return;
     }
 
-    setIsReadingFiles(true);
-    try {
-      const parsedFiles = await Promise.all(
-        incoming.map(async (file) => {
-          const content = await readFileText(file);
-          return {
-            name: file.name,
-            size: file.size,
-            content,
-            status: 'Uploaded',
-          };
+    const readPromises = incoming.map(
+      (file) =>
+        new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () =>
+            resolve({
+              name: file.name,
+              size: file.size,
+              content: typeof reader.result === 'string' ? reader.result : '',
+              status: 'Uploaded',
+            });
+          reader.onerror = () =>
+            resolve({
+              name: file.name,
+              size: file.size,
+              content: '',
+              status: 'Uploaded',
+            });
+          reader.readAsText(file);
         })
-      );
+    );
 
-      const merged = [...uploadedFiles];
-      for (const nextFile of parsedFiles) {
-        const existingIdx = merged.findIndex((f) => f.name === nextFile.name);
-        if (existingIdx >= 0) {
-          merged[existingIdx] = nextFile;
-        } else {
-          merged.push(nextFile);
-        }
+    const parsedFiles = await Promise.all(readPromises);
+    const merged = [...uploadedFiles];
+    for (const nextFile of parsedFiles) {
+      const existingIdx = merged.findIndex((f) => f.name === nextFile.name);
+      if (existingIdx >= 0) {
+        merged[existingIdx] = nextFile;
+      } else {
+        merged.push(nextFile);
       }
-      onFilesChange(merged);
-
-      if (parsedFiles[0]?.content && !pastedCobolCode.trim()) {
-        onPastedCodeChange(parsedFiles[0].content);
-      }
-    } catch {
-      setValidationError('Unable to read the selected COBOL file. Please try again.');
-    } finally {
-      setIsReadingFiles(false);
     }
+    onFilesChange(merged);
   };
 
   const handleDrop = (e) => {
@@ -159,12 +116,75 @@ export function UploadWorkspace({
     onFilesChange(uploadedFiles.filter((f) => f.name !== fileName));
   };
 
+  const applyFetchedRepoFile = (fileObj, branchLabel) => {
+    const content = fileObj.content || '';
+    onFilesChange([
+      {
+        name: fileObj.name,
+        size: content.length,
+        content,
+        status: `GitHub (${branchLabel})`,
+      },
+    ]);
+    onPastedCodeChange(content);
+    setActiveRepoPath(fileObj.path);
+  };
+
+  const handleFetchGithubRepo = async (overrideUrl) => {
+    const targetUrl = typeof overrideUrl === 'string' ? overrideUrl : githubUrl;
+    setValidationError('');
+    setIsFetchingRepo(true);
+    try {
+      const result = await fetchGithubRepoLegacyFiles(targetUrl);
+      setRepoContext(result);
+      applyFetchedRepoFile(result.activeFile, result.branch);
+    } catch (err) {
+      setValidationError(err?.message || 'Unable to fetch GitHub repository.');
+    } finally {
+      setIsFetchingRepo(false);
+    }
+  };
+
+  const handleSelectRepoFile = async (fileItem) => {
+    if (!repoContext) return;
+    setValidationError('');
+    if (typeof fileItem.content === 'string') {
+      applyFetchedRepoFile(fileItem, repoContext.branch);
+      return;
+    }
+    setIsFetchingRepo(true);
+    try {
+      const content = await fetchGithubRawFile(
+        repoContext.owner,
+        repoContext.repo,
+        repoContext.branch,
+        fileItem.path
+      );
+      const updatedFile = { ...fileItem, content };
+      setRepoContext((prev) => ({
+        ...prev,
+        files: prev.files.map((f) => (f.path === fileItem.path ? updatedFile : f)),
+      }));
+      applyFetchedRepoFile(updatedFile, repoContext.branch);
+    } catch {
+      setValidationError(`Could not load ${fileItem.path} from GitHub.`);
+    } finally {
+      setIsFetchingRepo(false);
+    }
+  };
+
+  const handleTrySampleRepo = () => {
+    const sampleUrl = 'https://github.com/legacy-ai/cobol-loan-samples';
+    setGithubUrl(sampleUrl);
+    handleFetchGithubRepo(sampleUrl);
+  };
+
   const hasValidInput = uploadedFiles.length > 0 || pastedCobolCode.trim().length > 0;
 
   const handleStartClick = () => {
     if (!hasValidInput) {
       setValidationError(
-        'Please upload at least one COBOL file (.cob, .cbl, .cpy) or paste valid COBOL code before starting migration.'
+        'Please upload at least one source file (.cob, .cbl, .cpy, .for, .f90) or paste valid code before starting migration.'
       );
       return;
     }
@@ -204,7 +224,7 @@ export function UploadWorkspace({
             Upload COBOL Files
           </h2>
           <span className="text-xs text-[#475569]">
-            Accepted formats: <span className="font-mono font-medium">.cob, .cbl, .cpy</span>
+            Accepted formats: <span className="font-mono font-medium">.cob, .cbl, .cpy, .for, .f90</span>
           </span>
         </div>
 
@@ -232,12 +252,11 @@ export function UploadWorkspace({
             ref={fileInputRef}
             type="file"
             multiple
-            accept=".cob,.cbl,.cpy"
+            accept=".cob,.cbl,.cpy,.for,.f90"
             className="hidden"
-            onChange={async (e) => {
-              const selected = Array.from(e.target.files || []);
+            onChange={(e) => {
+              processFileList(e.target.files);
               e.target.value = '';
-              await processFileList(selected);
             }}
           />
           <Button
@@ -304,41 +323,103 @@ export function UploadWorkspace({
         <div className="border-t border-[#DBEAFE] w-full" />
       </div>
 
+      {/* Import from GitHub Repository */}
+      <section className="rounded-2xl border border-[#DBEAFE] bg-white p-6 shadow-sm shadow-blue-900/5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <GitBranch className="w-4 h-4 text-[#2563EB]" />
+            <h2 className="text-sm font-semibold text-[#0F172A]">
+              Import from GitHub Repository
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleTrySampleRepo}
+            disabled={isFetchingRepo}
+            className="rounded-full border border-[#DBEAFE] bg-[#F0F6FF] hover:bg-blue-100 px-3 py-1 text-xs font-semibold text-[#2563EB] transition-colors cursor-pointer"
+          >
+            Try Sample GitHub Repo
+          </button>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <input
+            type="url"
+            value={githubUrl}
+            onChange={(e) => {
+              setValidationError('');
+              setGithubUrl(e.target.value);
+            }}
+            placeholder="https://github.com/owner/repo"
+            aria-label="GitHub Repository URL"
+            className="flex-1 rounded-xl border border-[#DBEAFE] bg-[#F0F6FF]/50 px-3.5 py-2.5 text-xs font-mono text-[#0F172A] placeholder-slate-400 focus:border-[#2563EB] focus:bg-white focus:outline-none"
+          />
+          <Button
+            type="button"
+            variant="primary"
+            disabled={isFetchingRepo || !githubUrl.trim()}
+            onClick={() => handleFetchGithubRepo()}
+          >
+            {isFetchingRepo ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Fetching...
+              </>
+            ) : (
+              <span>Fetch &amp; Load Repo</span>
+            )}
+          </Button>
+        </div>
+
+        {repoContext && repoContext.files?.length > 0 && (
+          <div className="rounded-xl border border-[#DBEAFE] bg-[#F0F6FF]/60 p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#0F172A]">
+                Detected Legacy Files in {repoContext.owner}/{repoContext.repo} ({repoContext.branch})
+              </span>
+              <Badge variant="success">
+                {repoContext.files.length} file{repoContext.files.length === 1 ? '' : 's'} found
+              </Badge>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {repoContext.files.map((fileItem) => {
+                const isSelected = activeRepoPath === fileItem.path;
+                return (
+                  <button
+                    key={fileItem.path}
+                    type="button"
+                    onClick={() => handleSelectRepoFile(fileItem)}
+                    className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'border-[#2563EB] bg-blue-600 text-white font-semibold'
+                        : 'border-[#DBEAFE] bg-white text-[#0F172A] hover:border-[#2563EB]'
+                    }`}
+                  >
+                    {fileItem.path}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Section B: Paste Your COBOL Code */}
       <section className="rounded-2xl border border-[#DBEAFE] bg-white p-6 shadow-sm shadow-blue-900/5">
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-sm font-semibold text-[#0F172A]">
             Paste Your COBOL Code
           </h2>
-          <div className="flex items-center gap-3">
+          {pastedCobolCode && (
             <button
               type="button"
-              onClick={() => {
-                setValidationError('');
-                onPastedCodeChange(LOAN_CALCULATOR_SAMPLE);
-                onFilesChange([
-                  {
-                    name: 'loan_calculator.cbl',
-                    size: LOAN_CALCULATOR_SAMPLE.length,
-                    content: LOAN_CALCULATOR_SAMPLE,
-                    status: 'Sample',
-                  },
-                ]);
-              }}
-              className="text-xs font-semibold text-[#2563EB] hover:text-blue-800 cursor-pointer"
+              onClick={() => onPastedCodeChange('')}
+              className="text-xs font-semibold text-[#475569] hover:text-rose-700 cursor-pointer"
             >
-              Load Sample (loan_calculator.cbl)
+              Clear Code
             </button>
-            {pastedCobolCode && (
-              <button
-                type="button"
-                onClick={() => onPastedCodeChange('')}
-                className="text-xs font-semibold text-[#475569] hover:text-rose-700 cursor-pointer"
-              >
-                Clear Code
-              </button>
-            )}
-          </div>
+          )}
         </div>
         <div className="border-2 border-blue-300 focus-within:border-blue-600 bg-slate-50/60 rounded-xl overflow-hidden transition-colors">
           <textarea
@@ -355,12 +436,25 @@ export function UploadWorkspace({
         </div>
       </section>
 
-      {/* Section C: Start Migration Button */}
-      <div className="flex justify-center pt-1">
+      {/* Section C: Target Language & Start Migration Button */}
+      <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
+        <label className="inline-flex items-center gap-2 rounded-xl border border-[#DBEAFE] bg-white px-3.5 py-2.5 text-xs font-medium text-[#475569] shadow-sm">
+          <span>Target Language</span>
+          <select
+            aria-label="Target Language"
+            value={targetLanguage}
+            onChange={(e) => onTargetLanguageChange(e.target.value)}
+            className="bg-transparent font-semibold text-[#0F172A] focus:outline-none"
+          >
+            <option value="Java (Spring Boot)">Java (Spring Boot)</option>
+            <option value="Go">Go</option>
+          </select>
+        </label>
+
         <Button
           type="button"
           variant="primary"
-          disabled={!hasValidInput || isRunning || isReadingFiles}
+          disabled={!hasValidInput || isRunning}
           onClick={handleStartClick}
           className="px-8 py-3 text-base rounded-xl shadow-md"
         >

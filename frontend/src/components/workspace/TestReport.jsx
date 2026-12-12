@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Play, Loader2, ChevronDown, ChevronRight, AlertCircle, Wrench } from 'lucide-react';
+import { Play, Loader2, ChevronDown, ChevronRight, AlertCircle } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -12,9 +12,7 @@ export function TestReport({
   comparisonStatus = 'Pending Validation',
   semgrepSummary = '',
   repairLogs = [],
-  errors = [],
   onRunEquivalenceTests,
-  onRepairAndRetest,
   isTesting = false,
 }) {
   const [expandedCaseId, setExpandedCaseId] = useState(null);
@@ -51,39 +49,26 @@ export function TestReport({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {typeof onRepairAndRetest === 'function' && (failedCount > 0 || errors.length > 0) && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={isTesting}
-              onClick={onRepairAndRetest}
-            >
-              <Wrench className="w-4 h-4" />
-              Self-Heal / Repair Java Code
-            </Button>
-          )}
-          {typeof onRunEquivalenceTests === 'function' && (
-            <Button
-              type="button"
-              variant="deep"
-              disabled={isTesting}
-              onClick={onRunEquivalenceTests}
-            >
-              {isTesting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Running Equivalence Tests...
-                </>
-              ) : (
-                <>
-                  <Play className="w-4 h-4" />
-                  Run Equivalence Tests
-                </>
-              )}
-            </Button>
-          )}
-        </div>
+        {typeof onRunEquivalenceTests === 'function' && (
+          <Button
+            type="button"
+            variant="deep"
+            disabled={isTesting}
+            onClick={onRunEquivalenceTests}
+          >
+            {isTesting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Running Equivalence Tests...
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4" />
+                Run Equivalence Tests
+              </>
+            )}
+          </Button>
+        )}
       </div>
 
       {/* Summary Metrics Bar */}
@@ -98,23 +83,6 @@ export function TestReport({
           </div>
         ))}
       </div>
-
-      {Array.isArray(errors) && errors.length > 0 && (
-        <div
-          role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700"
-        >
-          <div className="flex items-center gap-2 font-semibold mb-1">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>Equivalence Test Error(s)</span>
-          </div>
-          <ul className="list-disc pl-5 space-y-0.5">
-            {errors.map((err, idx) => (
-              <li key={idx}>{err}</li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       <Card>
         {testResults.length === 0 ? (
