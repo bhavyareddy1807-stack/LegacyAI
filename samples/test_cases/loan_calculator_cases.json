@@ -1,0 +1,54 @@
+{
+  "program": "loan_calculator.cbl",
+  "description": "Fixed-rate loan amortization test suite for COBOL-to-Java equivalence verification",
+  "test_cases": [
+    {
+      "case_id": "TC01",
+      "name": "standard_1yr_loan",
+      "description": "$10,000 principal at 5.00% annual interest for 12 months",
+      "stdin": "001000000\n00500\n0012\n",
+      "inputs": {
+        "principal": 10000.00,
+        "annual_rate": 5.00,
+        "months": 12
+      },
+      "expected_output": "MONTHLY PAYMENT: 000856.07\nTOTAL PAYMENT: 0010272.84\nTOTAL INTEREST: 0000272.84"
+    },
+    {
+      "case_id": "TC02",
+      "name": "auto_5yr_loan",
+      "description": "$25,000 principal at 6.50% annual interest for 60 months",
+      "stdin": "002500000\n00650\n0060\n",
+      "inputs": {
+        "principal": 25000.00,
+        "annual_rate": 6.50,
+        "months": 60
+      },
+      "expected_output": "MONTHLY PAYMENT: 000489.15\nTOTAL PAYMENT: 0029349.00\nTOTAL INTEREST: 0004349.00"
+    },
+    {
+      "case_id": "TC03",
+      "name": "zero_interest_loan",
+      "description": "$12,000 principal at 0.00% annual interest for 24 months",
+      "stdin": "001200000\n00000\n0024\n",
+      "inputs": {
+        "principal": 12000.00,
+        "annual_rate": 0.00,
+        "months": 24
+      },
+      "expected_output": "MONTHLY PAYMENT: 000500.00\nTOTAL PAYMENT: 0012000.00\nTOTAL INTEREST: 0000000.00"
+    },
+    {
+      "case_id": "TC04",
+      "name": "mortgage_30yr_loan",
+      "description": "$300,000 principal at 4.50% annual interest for 360 months",
+      "stdin": "030000000\n00450\n0360\n",
+      "inputs": {
+        "principal": 300000.00,
+        "annual_rate": 4.50,
+        "months": 360
+      },
+      "expected_output": "MONTHLY PAYMENT: 001520.06\nTOTAL PAYMENT: 0547221.60\nTOTAL INTEREST: 0247221.60"
+    }
+  ]
+}

@@ -1,0 +1,156 @@
+{
+  "success": true,
+  "stage": "migration",
+  "status": "completed",
+  "data": {
+    "file_name": "loan_calculator.cbl",
+    "java_code": "import java.math.BigDecimal;\nimport java.math.RoundingMode;\n\npublic class LoanCalculator {\n\n    // [TRACE: PARA=CALC-RATE | LINES=37-45 | RULE=R1]\n    public static BigDecimal calcRate(int creditScore) {\n        if (creditScore > 750) {\n            return new BigDecimal(\"4.50\");\n        } else if (creditScore >= 650) {\n            return new BigDecimal(\"6.00\");\n        }\n        return new BigDecimal(\"8.50\");\n    }\n\n    // [TRACE: PARA=CALC-INTEREST | LINES=47-56 | RULE=R2]\n    public static BigDecimal calcInterest(BigDecimal loanAmount, BigDecimal rate, int loanYears) {\n        BigDecimal surcharge = loanAmount.compareTo(new BigDecimal(\"50000.00\")) > 0\n                ? new BigDecimal(\"500.00\")\n                : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);\n        BigDecimal rateFraction = rate.divide(new BigDecimal(\"100\"), 6, RoundingMode.HALF_UP);\n        return loanAmount.multiply(rateFraction)\n                .multiply(BigDecimal.valueOf(loanYears))\n                .add(surcharge)\n                .setScale(2, RoundingMode.HALF_UP);\n    }\n\n    // [TRACE: PARA=DISPLAY-RESULTS | LINES=58-62 | RULE=R3]\n    public static void main(String[] args) {\n        int creditScore = args.length > 0 ? Integer.parseInt(args[0]) : 750;\n        BigDecimal loanAmount = new BigDecimal(args.length > 1 ? args[1] : \"60000.00\");\n        int loanYears = args.length > 2 ? Integer.parseInt(args[2]) : 5;\n        BigDecimal rate = calcRate(creditScore);\n        BigDecimal totalInterest = calcInterest(loanAmount, rate, loanYears);\n        System.out.println(\"RATE: \" + rate.setScale(2, RoundingMode.HALF_UP) + \"%\");\n        System.out.println(\"TOTAL INTEREST: $\" + totalInterest.setScale(2, RoundingMode.HALF_UP));\n    }\n}"
+  },
+  "errors": [],
+  "warnings": [],
+  "traceability": [
+    {
+      "cobol_paragraph": "CALC-RATE",
+      "cobol_lines": [37, 45],
+      "java_method": "calcRate",
+      "java_lines": [7, 14],
+      "rule_summary": "Determines interest rate tier (4.50%, 6.00%, or 8.50%) from credit score."
+    },
+    {
+      "cobol_paragraph": "CALC-INTEREST",
+      "cobol_lines": [47, 56],
+      "java_method": "calcInterest",
+      "java_lines": [17, 26],
+      "rule_summary": "Computes total rounded interest with COMP-3 precision and $500.00 surcharge for loans > 50000.00."
+    },
+    {
+      "cobol_paragraph": "DISPLAY-RESULTS",
+      "cobol_lines": [58, 62],
+      "java_method": "main",
+      "java_lines": [29, 37],
+      "rule_summary": "Parses CLI arguments and prints deterministic rate and total interest output."
+    }
+  ],
+  "migration": {
+    "success": true,
+    "stage": "migration",
+    "status": "completed",
+    "data": {
+      "file_name": "loan_calculator.cbl",
+      "java_code": "import java.math.BigDecimal;\nimport java.math.RoundingMode;\n\npublic class LoanCalculator {\n\n    // [TRACE: PARA=CALC-RATE | LINES=37-45 | RULE=R1]\n    public static BigDecimal calcRate(int creditScore) {\n        if (creditScore > 750) {\n            return new BigDecimal(\"4.50\");\n        } else if (creditScore >= 650) {\n            return new BigDecimal(\"6.00\");\n        }\n        return new BigDecimal(\"8.50\");\n    }\n\n    // [TRACE: PARA=CALC-INTEREST | LINES=47-56 | RULE=R2]\n    public static BigDecimal calcInterest(BigDecimal loanAmount, BigDecimal rate, int loanYears) {\n        BigDecimal surcharge = loanAmount.compareTo(new BigDecimal(\"50000.00\")) > 0\n                ? new BigDecimal(\"500.00\")\n                : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);\n        BigDecimal rateFraction = rate.divide(new BigDecimal(\"100\"), 6, RoundingMode.HALF_UP);\n        return loanAmount.multiply(rateFraction)\n                .multiply(BigDecimal.valueOf(loanYears))\n                .add(surcharge)\n                .setScale(2, RoundingMode.HALF_UP);\n    }\n\n    // [TRACE: PARA=DISPLAY-RESULTS | LINES=58-62 | RULE=R3]\n    public static void main(String[] args) {\n        int creditScore = args.length > 0 ? Integer.parseInt(args[0]) : 750;\n        BigDecimal loanAmount = new BigDecimal(args.length > 1 ? args[1] : \"60000.00\");\n        int loanYears = args.length > 2 ? Integer.parseInt(args[2]) : 5;\n        BigDecimal rate = calcRate(creditScore);\n        BigDecimal totalInterest = calcInterest(loanAmount, rate, loanYears);\n        System.out.println(\"RATE: \" + rate.setScale(2, RoundingMode.HALF_UP) + \"%\");\n        System.out.println(\"TOTAL INTEREST: $\" + totalInterest.setScale(2, RoundingMode.HALF_UP));\n    }\n}"
+    },
+    "errors": [],
+    "warnings": [],
+    "traceability": [
+      {
+        "cobol_paragraph": "CALC-RATE",
+        "cobol_lines": [37, 45],
+        "java_method": "calcRate",
+        "java_lines": [7, 14],
+        "rule_summary": "Determines interest rate tier (4.50%, 6.00%, or 8.50%) from credit score."
+      },
+      {
+        "cobol_paragraph": "CALC-INTEREST",
+        "cobol_lines": [47, 56],
+        "java_method": "calcInterest",
+        "java_lines": [17, 26],
+        "rule_summary": "Computes total rounded interest with COMP-3 precision and $500.00 surcharge for loans > 50000.00."
+      },
+      {
+        "cobol_paragraph": "DISPLAY-RESULTS",
+        "cobol_lines": [58, 62],
+        "java_method": "main",
+        "java_lines": [29, 37],
+        "rule_summary": "Parses CLI arguments and prints deterministic rate and total interest output."
+      }
+    ]
+  },
+  "review": {
+    "success": true,
+    "stage": "review",
+    "status": "warning",
+    "data": {
+      "summary": "Detected 1 boundary parity defect in CALC-RATE and 1 informational CodeRabbit COMP-3 precision check.",
+      "findings": [
+        {
+          "severity": "CRITICAL",
+          "category": "Logic",
+          "rule_id": "R1",
+          "cobol_line": 39,
+          "java_line": 8,
+          "issue": "COBOL condition `WHEN WS-CREDIT-SCORE >= 750` was translated as `creditScore > 750`, misclassifying credit score 750 into the 6.00% tier.",
+          "suggested_fix": "Change `if (creditScore > 750)` to `if (creditScore >= 750)`."
+        },
+        {
+          "severity": "INFO",
+          "category": "Precision",
+          "rule_id": "R2",
+          "cobol_line": 53,
+          "java_line": 25,
+          "issue": "CodeRabbit check: COMP-3 fields WS-SURCHARGE and WS-TOTAL-INTEREST use BigDecimal with RoundingMode.HALF_UP scale 2.",
+          "suggested_fix": "No action needed."
+        }
+      ]
+    },
+    "errors": [],
+    "warnings": [],
+    "traceability": [
+      {
+        "cobol_paragraph": "CALC-RATE",
+        "cobol_lines": [37, 45],
+        "java_method": "calcRate",
+        "java_lines": [7, 14],
+        "rule_summary": "Determines interest rate tier (4.50%, 6.00%, or 8.50%) from credit score."
+      },
+      {
+        "cobol_paragraph": "CALC-INTEREST",
+        "cobol_lines": [47, 56],
+        "java_method": "calcInterest",
+        "java_lines": [17, 26],
+        "rule_summary": "Computes total rounded interest with COMP-3 precision and $500.00 surcharge for loans > 50000.00."
+      },
+      {
+        "cobol_paragraph": "DISPLAY-RESULTS",
+        "cobol_lines": [58, 62],
+        "java_method": "main",
+        "java_lines": [29, 37],
+        "rule_summary": "Parses CLI arguments and prints deterministic rate and total interest output."
+      }
+    ]
+  },
+  "repair": {
+    "success": true,
+    "stage": "repair",
+    "status": "completed",
+    "data": {
+      "java_code": "import java.math.BigDecimal;\nimport java.math.RoundingMode;\n\npublic class LoanCalculator {\n\n    // [TRACE: PARA=CALC-RATE | LINES=37-45 | RULE=R1]\n    public static BigDecimal calcRate(int creditScore) {\n        if (creditScore >= 750) {\n            return new BigDecimal(\"4.50\");\n        } else if (creditScore >= 650) {\n            return new BigDecimal(\"6.00\");\n        }\n        return new BigDecimal(\"8.50\");\n    }\n\n    // [TRACE: PARA=CALC-INTEREST | LINES=47-56 | RULE=R2]\n    public static BigDecimal calcInterest(BigDecimal loanAmount, BigDecimal rate, int loanYears) {\n        BigDecimal surcharge = loanAmount.compareTo(new BigDecimal(\"50000.00\")) > 0\n                ? new BigDecimal(\"500.00\")\n                : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);\n        BigDecimal rateFraction = rate.divide(new BigDecimal(\"100\"), 6, RoundingMode.HALF_UP);\n        return loanAmount.multiply(rateFraction)\n                .multiply(BigDecimal.valueOf(loanYears))\n                .add(surcharge)\n                .setScale(2, RoundingMode.HALF_UP);\n    }\n\n    // [TRACE: PARA=DISPLAY-RESULTS | LINES=58-62 | RULE=R3]\n    public static void main(String[] args) {\n        int creditScore = args.length > 0 ? Integer.parseInt(args[0]) : 750;\n        BigDecimal loanAmount = new BigDecimal(args.length > 1 ? args[1] : \"60000.00\");\n        int loanYears = args.length > 2 ? Integer.parseInt(args[2]) : 5;\n        BigDecimal rate = calcRate(creditScore);\n        BigDecimal totalInterest = calcInterest(loanAmount, rate, loanYears);\n        System.out.println(\"RATE: \" + rate.setScale(2, RoundingMode.HALF_UP) + \"%\");\n        System.out.println(\"TOTAL INTEREST: $\" + totalInterest.setScale(2, RoundingMode.HALF_UP));\n    }\n}",
+      "attempt_count": 1,
+      "repair_note": "Applied targeted patch: fixed CALC-RATE boundary comparison from > 750 to >= 750."
+    },
+    "errors": [],
+    "warnings": [],
+    "traceability": [
+      {
+        "cobol_paragraph": "CALC-RATE",
+        "cobol_lines": [37, 45],
+        "java_method": "calcRate",
+        "java_lines": [7, 14],
+        "rule_summary": "Determines interest rate tier (4.50%, 6.00%, or 8.50%) from credit score."
+      },
+      {
+        "cobol_paragraph": "CALC-INTEREST",
+        "cobol_lines": [47, 56],
+        "java_method": "calcInterest",
+        "java_lines": [17, 26],
+        "rule_summary": "Computes total rounded interest with COMP-3 precision and $500.00 surcharge for loans > 50000.00."
+      },
+      {
+        "cobol_paragraph": "DISPLAY-RESULTS",
+        "cobol_lines": [58, 62],
+        "java_method": "main",
+        "java_lines": [29, 37],
+        "rule_summary": "Parses CLI arguments and prints deterministic rate and total interest output."
+      }
+    ]
+  }
+}

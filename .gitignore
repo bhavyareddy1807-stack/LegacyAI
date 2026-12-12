@@ -1,4 +1,3 @@
-
 # Python virtual environment
 .venv/
 venv/
@@ -6,15 +5,33 @@ venv/
 # Python cache
 __pycache__/
 *.py[cod]
+*$py.class
 .pytest_cache/
+.coverage
+htmlcov/
 
-# Environment variables
+# Environment variables & secrets
 .env
+.env.*
+!.env.example
 
-# IDE files
+# Compiled binaries & Java artifacts
+*.exe
+*.class
+*.jar
+*.o
+*.obj
+*.dll
+*.so
+*.dylib
+
+# Testing temporary workspace
+backend/testing/workspace_temp/
+
+# IDE & OS files
 .vscode/
 .idea/
-
-# Operating system files
+InstallationLog.txt
 .DS_Store
 Thumbs.db
+desktop.ini
