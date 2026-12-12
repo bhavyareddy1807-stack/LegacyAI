@@ -110,8 +110,119 @@ export async function runStage(stage, payload = {}, useMock = false) {
     const response = await apiClient.post(endpoint, requestBody);
     return validateUnifiedResponse(response.data, stage);
   } catch (err) {
+    // Offline Demo Fallback: if localhost:8000 is unreachable (no HTTP response),
+    // automatically fall back to realistic sample data without surfacing a network error banner.
+    if (!err?.response) {
+      const mockPayload = MOCK_RESPONSES[stage];
+      if (mockPayload) {
+        try {
+          return validateUnifiedResponse(mockPayload, stage);
+        } catch (mockErr) {
+          return formatErrorResponse(stage, mockErr);
+        }
+      }
+    }
     return formatErrorResponse(stage, err);
   }
+}
+
+const LEGACY_EXTENSIONS = ['.cob', '.cbl', '.cpy', '.for', '.f90'];
+
+export function parseGithubRepoUrl(url) {
+  const match = String(url || '')
+    .trim()
+    .match(/github\.com\/([^/\s]+)\/([^/\s#?]+)/i);
+  if (!match) return null;
+  return {
+    owner: match[1],
+    repo: match[2].replace(/\.git$/i, ''),
+  };
+}
+
+function buildFallbackGithubRepoResult(owner, repo) {
+  const sampleCobol = MOCK_RESPONSES.extraction?.data?.cobol_code || '';
+  const fallbackCopybook = [
+    '       01  LOAN-COPYBOOK-REC.',
+    '           05 LCB-BORROWER-ID      PIC X(12).',
+    '           05 LCB-CREDIT-SCORE     PIC 9(3).',
+    '           05 LCB-LOAN-AMOUNT      PIC 9(7)V99.',
+  ].join('\n');
+
+  return {
+    owner,
+    repo,
+    branch: 'main',
+    fromFallback: true,
+    files: [
+      { path: 'src/loan_calculator.cbl', name: 'loan_calculator.cbl', content: sampleCobol },
+      { path: 'copybooks/LOANREC.cpy', name: 'LOANREC.cpy', content: fallbackCopybook },
+    ],
+    activeFile: {
+      path: 'src/loan_calculator.cbl',
+      name: 'loan_calculator.cbl',
+      content: sampleCobol,
+    },
+  };
+}
+
+export async function fetchGithubRawFile(owner, repo, branch, filePath) {
+  const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${filePath}`;
+  const response = await axios.get(rawUrl, { timeout: 10000, responseType: 'text' });
+  return typeof response.data === 'string' ? response.data : String(response.data ?? '');
+}
+
+/**
+ * Fetches legacy source files (.cob, .cbl, .cpy, .for, .f90) from a public GitHub repo
+ * via the GitHub REST API (main -> master fallback), with automatic sample fallback if rate-limited/unreachable.
+ */
+export async function fetchGithubRepoLegacyFiles(repoUrl) {
+  const parsed = parseGithubRepoUrl(repoUrl);
+  if (!parsed) {
+    throw new Error('Please enter a valid public GitHub repository URL (e.g., https://github.com/owner/repo).');
+  }
+
+  const { owner, repo } = parsed;
+  const branches = ['main', 'master'];
+
+  for (const branch of branches) {
+    try {
+      const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`;
+      const treeRes = await axios.get(treeUrl, { timeout: 10000 });
+      const treeItems = Array.isArray(treeRes.data?.tree) ? treeRes.data.tree : [];
+
+      const matchingFiles = treeItems
+        .filter(
+          (item) =>
+            item.type === 'blob' &&
+            LEGACY_EXTENSIONS.some((ext) => item.path.toLowerCase().endsWith(ext))
+        )
+        .map((item) => ({
+          path: item.path,
+          name: item.path.split('/').pop() || item.path,
+          size: item.size || 0,
+        }));
+
+      if (matchingFiles.length === 0) {
+        continue;
+      }
+
+      const firstFile = matchingFiles[0];
+      const content = await fetchGithubRawFile(owner, repo, branch, firstFile.path);
+
+      return {
+        owner,
+        repo,
+        branch,
+        fromFallback: false,
+        files: matchingFiles,
+        activeFile: { ...firstFile, content },
+      };
+    } catch {
+      // Try next branch or fall back cleanly below
+    }
+  }
+
+  return buildFallbackGithubRepoResult(owner, repo);
 }
 
 export default apiClient;

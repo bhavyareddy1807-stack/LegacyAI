@@ -44,6 +44,7 @@ export default function App() {
     }
   });
   const [activeNavTab, setActiveNavTab] = useState('upload');
+  const [targetLanguage, setTargetLanguage] = useState('Java (Spring Boot)');
   const [history, setHistory] = useState(loadHistory);
   const [selectedHistoryId, setSelectedHistoryId] = useState(null);
   const activeRunIdRef = useRef(null);
@@ -222,6 +223,8 @@ export default function App() {
             onFilesChange={setUploadedFiles}
             pastedCobolCode={pastedCobolCode}
             onPastedCodeChange={setPastedCobolCode}
+            targetLanguage={targetLanguage}
+            onTargetLanguageChange={setTargetLanguage}
             onStartMigration={handleStartMigration}
             isRunning={isRunning}
           />
@@ -245,6 +248,7 @@ export default function App() {
               cobolCode={cobolCode}
               javaCode={javaCode}
               traceability={traceability}
+              rules={rules}
               activeTrace={activeTrace}
               onSelectTrace={setActiveTrace}
               cobolFileName={cobolFileName}
@@ -267,18 +271,6 @@ export default function App() {
                 />
               </div>
             )}
-
-            <TestReport
-              testResults={testResults}
-              testsExecuted={testsExecuted}
-              cobolExecStatus={cobolExecStatus}
-              javaExecStatus={javaExecStatus}
-              comparisonStatus={comparisonStatus}
-              semgrepSummary={semgrepSummary}
-              repairLogs={repairLogs}
-              onRunEquivalenceTests={runEquivalenceTests}
-              isTesting={isTesting}
-            />
           </div>
         )}
 
