@@ -290,6 +290,50 @@ def test_migrated_java(request: TestRequest) -> UnifiedResponse:
     return run_testing_pipeline(request)
 
 
+@router.post("/semgrep", response_model=UnifiedResponse)
+def semgrep_scan_endpoint(request: TestRequest) -> UnifiedResponse:
+    """Run cached Semgrep p/java security scan on generated Java code."""
+    if not (request.java_code or "").strip():
+        return UnifiedResponse(
+            success=False,
+            stage="semgrep",
+            status="failed",
+            data=TestingData(
+                passed=0,
+                failed=0,
+                total=0,
+                pass_rate=0.0,
+                test_results=[],
+                semgrep_findings=[],
+                repair_attempts=0,
+            ),
+            errors=["java_code is required for Semgrep scan."],
+            warnings=[],
+            traceability=[],
+        )
+    scan_result = scan_java_code(request.java_code)
+    warnings = list(scan_result.warnings)
+    if scan_result.findings:
+        warnings.append(f"Semgrep reported {len(scan_result.findings)} finding(s).")
+    return UnifiedResponse(
+        success=True,
+        stage="semgrep",
+        status="warning" if (warnings or scan_result.findings) else "completed",
+        data=TestingData(
+            passed=0,
+            failed=0,
+            total=0,
+            pass_rate=0.0,
+            test_results=[],
+            semgrep_findings=scan_result.findings,
+            repair_attempts=0,
+        ),
+        errors=[],
+        warnings=warnings,
+        traceability=[],
+    )
+
+
 @router.post("/publish", response_model=PublishResponse)
 def publish_migrated_java(request: PublishRequest) -> PublishResponse:
     """Publish migrated Java code and report to a GitHub branch and Pull Request."""

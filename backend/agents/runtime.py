@@ -44,11 +44,17 @@ AGENT_CACHE_TTL = float(os.getenv("AGENT_CACHE_TTL", "3600"))
 MIGRATION_BUDGET_SEC = float(os.getenv("MIGRATION_BUDGET_SEC", "25.0"))
 REVIEW_BUDGET_SEC = float(os.getenv("REVIEW_BUDGET_SEC", "15.0"))
 REPAIR_BUDGET_SEC = float(os.getenv("REPAIR_BUDGET_SEC", "15.0"))
+ANALYSIS_BUDGET_SEC = float(os.getenv("ANALYSIS_BUDGET_SEC", "15.0"))
+TEST_BUDGET_SEC = float(os.getenv("TEST_BUDGET_SEC", "25.0"))
 
 AGENT_BUDGETS: Dict[str, float] = {
     "migration": MIGRATION_BUDGET_SEC,
     "review": REVIEW_BUDGET_SEC,
     "repair": REPAIR_BUDGET_SEC,
+    "analysis": ANALYSIS_BUDGET_SEC,
+    "static_analysis": ANALYSIS_BUDGET_SEC,
+    "test": TEST_BUDGET_SEC,
+    "testing": TEST_BUDGET_SEC,
 }
 
 FALLBACK_CACHE_PATH = (
@@ -1379,20 +1385,22 @@ async def run_parallel_agents(
     cache: Optional[AgentCache] = None,
     pool: Optional[RoundRobinPool] = None,
 ) -> Dict[str, Any]:
-    """Execute independent agent tasks concurrently with asyncio.gather."""
+    """Execute independent agent tasks concurrently with asyncio.create_task + gather."""
     t0 = time.perf_counter()
-    coros = [
-        run_agent_with_budget(
-            name,
-            fn,
-            *args,
-            cache=cache,
-            pool=pool,
-            **kwargs,
+    task_handles = [
+        asyncio.create_task(
+            run_agent_with_budget(
+                name,
+                fn,
+                *args,
+                cache=cache,
+                pool=pool,
+                **kwargs,
+            )
         )
         for name, fn, args, kwargs in tasks
     ]
-    raw_results = await asyncio.gather(*coros, return_exceptions=True)
+    raw_results = await asyncio.gather(*task_handles, return_exceptions=True)
 
     agents_out: Dict[str, Dict[str, Any]] = {}
     errors: List[str] = []
@@ -1407,9 +1415,12 @@ async def run_parallel_agents(
             agents_out[name] = {
                 "success": False,
                 "status": "failed",
+                "error": msg,
                 "errors": [msg],
                 "elapsed_ms": 0.0,
+                "budget_sec": AGENT_BUDGETS.get(name, MIGRATION_BUDGET_SEC),
                 "cache_hit": False,
+                "worker": None,
             }
             continue
 
@@ -1417,6 +1428,7 @@ async def run_parallel_agents(
             "success": res.success,
             "status": res.status,
             "data": res.data,
+            "error": res.errors[0] if res.errors else None,
             "errors": res.errors,
             "warnings": res.warnings,
             "traceability": [t.model_dump() for t in res.traceability],

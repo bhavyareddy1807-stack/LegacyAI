@@ -164,6 +164,7 @@ async def repair_endpoint(req: StageRequest) -> UnifiedResponse:
     )
 
 
+@router.post("/pipeline/parallel", response_model=UnifiedResponse)
 @router.post("/agents/parallel", response_model=UnifiedResponse)
 async def parallel_agents_endpoint(req: StageRequest) -> UnifiedResponse:
     """Execute independent agents concurrently with asyncio.gather and per-agent budgets."""

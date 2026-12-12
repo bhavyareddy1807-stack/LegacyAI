@@ -61,7 +61,7 @@ def _find_semgrep() -> str | None:
 
 
 def scan_java_code(java_code: str) -> SemgrepScanResult:
-    """Run `semgrep --config auto --json --no-git-ignore --metrics=off` with SHA-256 cache."""
+    """Run `semgrep --config p/java --json --no-git-ignore --metrics=off` with SHA-256 cache."""
     cache_key = hashlib.sha256((java_code or "").encode("utf-8")).hexdigest()
     with _CACHE_LOCK:
         cached = _SEMGREP_CACHE.get(cache_key)
@@ -89,7 +89,7 @@ def scan_java_code(java_code: str) -> SemgrepScanResult:
             [
                 semgrep_bin,
                 "--config",
-                "auto",
+                "p/java",
                 "--json",
                 "--no-git-ignore",
                 "--metrics=off",

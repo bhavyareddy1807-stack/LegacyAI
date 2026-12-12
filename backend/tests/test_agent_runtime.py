@@ -17,9 +17,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from backend.agents.runtime import (
+    AGENT_BUDGETS,
     AGENT_CACHE,
+    ANALYSIS_BUDGET_SEC,
     AgentCache,
     RoundRobinPool,
+    TEST_BUDGET_SEC,
     run_agent_with_budget,
 )
 from backend.main import app
@@ -186,7 +189,7 @@ class TestRouterMetadataAndParallelEndpoint:
         )
         client = TestClient(app)
         res = client.post(
-            "/api/agents/parallel",
+            "/api/pipeline/parallel",
             json={
                 "file_name": "loan_calculator.cbl",
                 "cobol_code": "IDENTIFICATION DIVISION.\nPROGRAM-ID. LOAN-CALCULATOR.\nPROCEDURE DIVISION.\nDISPLAY 'OK'.",
@@ -199,4 +202,7 @@ class TestRouterMetadataAndParallelEndpoint:
         assert body.stage == "parallel"
         assert "review" in body.data["agents"]
         assert "static_analysis" in body.data["agents"]
+        assert body.data["agents"]["review"]["error"] is None
+        assert body.data["agents"]["static_analysis"]["budget_sec"] == ANALYSIS_BUDGET_SEC
+        assert AGENT_BUDGETS["test"] == TEST_BUDGET_SEC
         assert isinstance(body.data["total_elapsed_ms"], float)

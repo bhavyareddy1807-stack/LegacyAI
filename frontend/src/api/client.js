@@ -9,8 +9,9 @@ export const STAGE_ENDPOINTS = {
   migration: '/api/migrate',
   review: '/api/review',
   testing: '/api/test',
+  semgrep: '/api/semgrep',
   repair: '/api/repair',
-  parallel: '/api/agents/parallel',
+  parallel: '/api/pipeline/parallel',
   publish: '/api/publish',
 };
 

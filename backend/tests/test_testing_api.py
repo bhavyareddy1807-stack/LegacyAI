@@ -190,6 +190,9 @@ def test_semgrep_scanner_flags_timeout_and_sha256_cache(monkeypatch):
 
     first = scan_java_code(VALID_LOAN_JAVA)
     assert calls["count"] == 1
+    assert "--config" in calls["cmd"]
+    assert "p/java" in calls["cmd"]
+    assert "auto" not in calls["cmd"]
     assert "--no-git-ignore" in calls["cmd"]
     assert "--metrics=off" in calls["cmd"]
     assert calls["timeout"] == 30
@@ -200,6 +203,13 @@ def test_semgrep_scanner_flags_timeout_and_sha256_cache(monkeypatch):
     second = scan_java_code(VALID_LOAN_JAVA)
     assert calls["count"] == 1
     assert second.findings == first.findings
+
+    # /api/semgrep endpoint returns cached findings cleanly
+    client = _create_test_client()
+    semgrep_res = client.post("/api/semgrep", json={"java_code": VALID_LOAN_JAVA})
+    assert semgrep_res.status_code == 200
+    assert semgrep_res.json()["stage"] == "semgrep"
+    assert len(semgrep_res.json()["data"]["semgrep_findings"]) == 1
 
 
 def test_publish_missing_github_token(monkeypatch):

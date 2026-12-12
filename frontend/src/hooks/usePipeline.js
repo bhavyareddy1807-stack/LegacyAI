@@ -218,6 +218,12 @@ export function usePipeline() {
             : prev.javaCode;
       } else if (stage === 'review') {
         next.findings = Array.isArray(d.findings) ? d.findings : prev.findings;
+      } else if (stage === 'semgrep') {
+        const findingsList = Array.isArray(d.semgrep_findings) ? d.semgrep_findings : [];
+        next.semgrepSummary =
+          typeof d.semgrep_summary === 'string'
+            ? d.semgrep_summary
+            : `${findingsList.length} Semgrep finding(s)`;
       } else if (stage === 'testing') {
         const results = Array.isArray(d.test_results) ? d.test_results : [];
         const total = d.total ?? results.length;
@@ -362,58 +368,79 @@ export function usePipeline() {
     });
     setActiveTrace(INITIAL_TRACE);
 
-    // Step 1 & 2: Discovery (Reading COBOL source + Analyzing program structure)
-    setActiveStage('discovery');
-    setStageStatuses((prev) => ({ ...prev, discovery: 'running' }));
-    setProcessingStatuses((prev) => ({ ...prev, read_source: 'completed', analyze_structure: 'running' }));
-    const discoveryRes = await runStage('discovery', payload, false);
-    const discoveryStatus = resolveStageStatus(discoveryRes);
-    setStageStatuses((prev) => ({ ...prev, discovery: discoveryStatus }));
-    mergeStageResponse('discovery', discoveryRes);
-
-    if (!discoveryRes.success || discoveryStatus === 'failed') {
-      setProcessingStatuses((prev) => ({ ...prev, analyze_structure: 'failed' }));
-      setIsRunning(false);
-      return;
-    }
-    setProcessingStatuses((prev) => ({ ...prev, analyze_structure: 'completed', extract_logic: 'running' }));
-
-    // Step 3: Extraction (Extracting business logic)
-    setActiveStage('extraction');
-    setStageStatuses((prev) => ({ ...prev, extraction: 'running' }));
-    const extractionRes = await runStage('extraction', payload, false);
-    const extractionStatus = resolveStageStatus(extractionRes);
-    setStageStatuses((prev) => ({ ...prev, extraction: extractionStatus }));
-    mergeStageResponse('extraction', extractionRes);
-
-    if (!extractionRes.success || extractionStatus === 'failed') {
-      setProcessingStatuses((prev) => ({ ...prev, extract_logic: 'failed' }));
-      setIsRunning(false);
-      return;
-    }
-    setProcessingStatuses((prev) => ({ ...prev, extract_logic: 'completed', generate_java: 'running' }));
-
-    // Step 4: Migration (Generating Java code)
+    // Phase 1: Launch Structure Analysis (discovery), Rule Extraction (extraction),
+    // and Java Code Generation (migration) concurrently via Promise.allSettled,
+    // updating each stage card the exact millisecond its promise settles.
     setActiveStage('migration');
-    setStageStatuses((prev) => ({ ...prev, migration: 'running' }));
-    const migrationRes = await runStage('migration', payload, false);
+    setStageStatuses((prev) => ({
+      ...prev,
+      discovery: 'running',
+      extraction: 'running',
+      migration: 'running',
+    }));
+    setProcessingStatuses((prev) => ({
+      ...prev,
+      read_source: 'completed',
+      analyze_structure: 'running',
+      extract_logic: 'running',
+      generate_java: 'running',
+    }));
+
+    const discoveryPromise = runStage('discovery', payload, false).then((res) => {
+      const status = resolveStageStatus(res);
+      setStageStatuses((prev) => ({ ...prev, discovery: status }));
+      setProcessingStatuses((prev) => ({
+        ...prev,
+        analyze_structure: !res?.success || status === 'failed' ? 'failed' : 'completed',
+      }));
+      mergeStageResponse('discovery', res);
+      return res;
+    });
+
+    const extractionPromise = runStage('extraction', payload, false).then((res) => {
+      const status = resolveStageStatus(res);
+      setStageStatuses((prev) => ({ ...prev, extraction: status }));
+      setProcessingStatuses((prev) => ({
+        ...prev,
+        extract_logic: !res?.success || status === 'failed' ? 'failed' : 'completed',
+      }));
+      mergeStageResponse('extraction', res);
+      return res;
+    });
+
+    const migrationPromise = runStage('migration', payload, false).then((res) => {
+      const status = resolveStageStatus(res);
+      setStageStatuses((prev) => ({ ...prev, migration: status }));
+      setProcessingStatuses((prev) => ({
+        ...prev,
+        generate_java: !res?.success || status === 'failed' ? 'failed' : 'completed',
+      }));
+      mergeStageResponse('migration', res);
+      return res;
+    });
+
+    const [, , migrationSettled] = await Promise.allSettled([
+      discoveryPromise,
+      extractionPromise,
+      migrationPromise,
+    ]);
+
+    const migrationRes =
+      migrationSettled.status === 'fulfilled' ? migrationSettled.value : null;
     const migrationStatus = resolveStageStatus(migrationRes);
-    setStageStatuses((prev) => ({ ...prev, migration: migrationStatus }));
-    mergeStageResponse('migration', migrationRes);
-
-    if (!migrationRes.success || migrationStatus === 'failed') {
-      setProcessingStatuses((prev) => ({ ...prev, generate_java: 'failed' }));
-      setIsRunning(false);
-      return;
-    }
-    setProcessingStatuses((prev) => ({ ...prev, generate_java: 'completed', prepare_tests: 'running' }));
-
     const generatedJava = Array.isArray(migrationRes?.data?.java_code)
       ? migrationRes.data.java_code.join('\n')
       : migrationRes?.data?.java_code || '';
-    const stagePayload = generatedJava ? { ...payload, java_code: generatedJava } : payload;
 
-    // Step 5 & 6: Run Review + Testing (with bounded self-heal) concurrently via Promise.all
+    if (!migrationRes?.success || migrationStatus === 'failed' || !generatedJava.trim()) {
+      setIsRunning(false);
+      return;
+    }
+
+    const stagePayload = { ...payload, java_code: generatedJava };
+
+    // Phase 2: As soon as Java code is available, fire Code Review, Equivalence Testing
+    // (with bounded self-heal), and Semgrep Security Scan concurrently via Promise.allSettled.
     setActiveStage('testing');
     setStageStatuses((prev) => ({ ...prev, review: 'running', testing: 'running' }));
     setProcessingStatuses((prev) => ({
@@ -422,30 +449,37 @@ export function usePipeline() {
       validate_outputs: 'running',
     }));
 
-    const [reviewRes, testingRes] = await Promise.all([
-      runStage('review', stagePayload, false),
-      runTestingWithHeal(payload, generatedJava),
-    ]);
+    const reviewPromise = runStage('review', stagePayload, false).then((res) => {
+      const status = resolveStageStatus(res);
+      setStageStatuses((prev) => ({ ...prev, review: status }));
+      setProcessingStatuses((prev) => ({
+        ...prev,
+        prepare_tests: !res?.success || status === 'failed' ? 'failed' : 'completed',
+      }));
+      mergeStageResponse('review', res);
+      return res;
+    });
 
-    const reviewStatus = resolveStageStatus(reviewRes);
-    const testingStatus = resolveStageStatus(testingRes);
+    const testingPromise = runTestingWithHeal(payload, generatedJava).then((res) => {
+      const status = resolveStageStatus(res);
+      setStageStatuses((prev) => ({ ...prev, testing: status }));
+      setProcessingStatuses((prev) => ({
+        ...prev,
+        validate_outputs: !res?.success || status === 'failed' ? 'failed' : 'completed',
+      }));
+      mergeStageResponse('testing', res);
+      return res;
+    });
 
-    setStageStatuses((prev) => ({
-      ...prev,
-      review: reviewStatus,
-      testing: testingStatus,
-    }));
-    mergeStageResponse('review', reviewRes);
-    mergeStageResponse('testing', testingRes);
+    const semgrepPromise = runStage('semgrep', stagePayload, false).then((res) => {
+      mergeStageResponse('semgrep', res);
+      return res;
+    });
 
-    setProcessingStatuses((prev) => ({
-      ...prev,
-      prepare_tests: !reviewRes?.success || reviewStatus === 'failed' ? 'failed' : 'completed',
-      validate_outputs: !testingRes?.success || testingStatus === 'failed' ? 'failed' : 'completed',
-    }));
+    await Promise.allSettled([reviewPromise, testingPromise, semgrepPromise]);
 
     setIsRunning(false);
-    // Automatically navigate to Code Comparison once parallel review & testing complete
+    // Automatically navigate to Code Comparison once parallel review, testing & scan settle
     setCurrentView('comparison');
   }, [buildPayload, mergeStageResponse, runTestingWithHeal]);
 
