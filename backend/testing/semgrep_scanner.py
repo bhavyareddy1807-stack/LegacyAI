@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +16,16 @@ from typing import Any
 
 from backend.testing.java_runner import WORKSPACE_TEMP_DIR, extract_class_name
 
-SEMGREP_TIMEOUT_SECONDS = 15
+SEMGREP_TIMEOUT_SECONDS = 30
+
+_SEMGREP_CACHE: dict[str, SemgrepScanResult] = {}
+_CACHE_LOCK = threading.Lock()
+
+
+def clear_semgrep_cache() -> None:
+    """Clear the in-memory Semgrep SHA-256 cache."""
+    with _CACHE_LOCK:
+        _SEMGREP_CACHE.clear()
 
 
 @dataclass(frozen=True)
@@ -50,7 +61,16 @@ def _find_semgrep() -> str | None:
 
 
 def scan_java_code(java_code: str) -> SemgrepScanResult:
-    """Run `semgrep --config auto --json` on `java_code` with graceful fallback."""
+    """Run `semgrep --config auto --json --no-git-ignore --metrics=off` with SHA-256 cache."""
+    cache_key = hashlib.sha256((java_code or "").encode("utf-8")).hexdigest()
+    with _CACHE_LOCK:
+        cached = _SEMGREP_CACHE.get(cache_key)
+        if cached is not None:
+            return SemgrepScanResult(
+                findings=list(cached.findings),
+                warnings=list(cached.warnings),
+            )
+
     semgrep_bin = _find_semgrep()
     if not semgrep_bin:
         return SemgrepScanResult(
@@ -66,7 +86,15 @@ def scan_java_code(java_code: str) -> SemgrepScanResult:
     try:
         java_file.write_text(java_code, encoding="utf-8")
         proc = subprocess.run(
-            [semgrep_bin, "--config", "auto", "--json", str(java_file)],
+            [
+                semgrep_bin,
+                "--config",
+                "auto",
+                "--json",
+                "--no-git-ignore",
+                "--metrics=off",
+                str(java_file),
+            ],
             capture_output=True,
             text=True,
             timeout=SEMGREP_TIMEOUT_SECONDS,
@@ -75,7 +103,9 @@ def scan_java_code(java_code: str) -> SemgrepScanResult:
     except subprocess.TimeoutExpired:
         return SemgrepScanResult(
             findings=[],
-            warnings=["Semgrep scan timed out after 15s; continuing without findings."],
+            warnings=[
+                f"Semgrep scan timed out after {SEMGREP_TIMEOUT_SECONDS}s; continuing without findings."
+            ],
         )
     except OSError as exc:
         return SemgrepScanResult(
@@ -118,4 +148,10 @@ def scan_java_code(java_code: str) -> SemgrepScanResult:
             f"Semgrep exited with status {proc.returncode}; returning empty findings."
         )
 
-    return SemgrepScanResult(findings=findings, warnings=warnings)
+    result = SemgrepScanResult(findings=findings, warnings=warnings)
+    with _CACHE_LOCK:
+        _SEMGREP_CACHE[cache_key] = SemgrepScanResult(
+            findings=list(result.findings),
+            warnings=list(result.warnings),
+        )
+    return result

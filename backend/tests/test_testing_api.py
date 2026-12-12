@@ -8,7 +8,12 @@ from backend.testing import github_publisher
 from backend.testing import router as testing_router
 from backend.testing.github_publisher import PublishRequest, publish_to_github
 from backend.testing.router import TestRequest, run_testing_pipeline
-from backend.testing.semgrep_scanner import SemgrepScanResult, scan_java_code
+from backend.testing.semgrep_scanner import (
+    SEMGREP_TIMEOUT_SECONDS,
+    SemgrepScanResult,
+    clear_semgrep_cache,
+    scan_java_code,
+)
 from backend.tests.test_java_runner import VALID_LOAN_JAVA
 
 
@@ -149,11 +154,52 @@ def test_bounded_repair_callback_stops_at_max_attempts(monkeypatch):
 
 
 def test_semgrep_scanner_graceful_fallback_when_missing(monkeypatch):
+    clear_semgrep_cache()
     monkeypatch.setattr("backend.testing.semgrep_scanner._find_semgrep", lambda: None)
     result = scan_java_code(VALID_LOAN_JAVA)
     assert result.findings == []
     assert len(result.warnings) == 1
     assert "skipping" in result.warnings[0].lower()
+
+
+def test_semgrep_scanner_flags_timeout_and_sha256_cache(monkeypatch):
+    import json
+    import subprocess
+
+    clear_semgrep_cache()
+    calls = {"count": 0, "cmd": None, "timeout": None}
+
+    monkeypatch.setattr("backend.testing.semgrep_scanner._find_semgrep", lambda: "semgrep")
+
+    def _fake_run(cmd, **kwargs):
+        calls["count"] += 1
+        calls["cmd"] = cmd
+        calls["timeout"] = kwargs.get("timeout")
+        payload = {
+            "results": [
+                {
+                    "check_id": "java.lang.security.audit.sample",
+                    "extra": {"severity": "WARNING", "message": "Sample finding"},
+                    "start": {"line": 1, "col": 1},
+                }
+            ]
+        }
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload), stderr="")
+
+    monkeypatch.setattr("backend.testing.semgrep_scanner.subprocess.run", _fake_run)
+
+    first = scan_java_code(VALID_LOAN_JAVA)
+    assert calls["count"] == 1
+    assert "--no-git-ignore" in calls["cmd"]
+    assert "--metrics=off" in calls["cmd"]
+    assert calls["timeout"] == 30
+    assert SEMGREP_TIMEOUT_SECONDS == 30
+    assert len(first.findings) == 1
+
+    # Second call with identical Java code hits SHA-256 cache without invoking subprocess
+    second = scan_java_code(VALID_LOAN_JAVA)
+    assert calls["count"] == 1
+    assert second.findings == first.findings
 
 
 def test_publish_missing_github_token(monkeypatch):
