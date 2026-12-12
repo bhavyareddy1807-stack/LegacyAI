@@ -463,6 +463,70 @@ class TestArbitraryCobolPrograms:
             assert t_body["success"] is True
             assert t_body["data"]["passed"] == 1
 
+    def test_atm_interactive_loop_terminates_fast_with_loop_guard_and_menu_exit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import time
+        import httpx
+
+        atm_cobol = (
+            "       IDENTIFICATION DIVISION.\n"
+            "       PROGRAM-ID. ATM-MENU.\n"
+            "       DATA DIVISION.\n"
+            "       WORKING-STORAGE SECTION.\n"
+            "       01 WS-CHOICE PIC 9 VALUE 0.\n"
+            "       PROCEDURE DIVISION.\n"
+            "           PERFORM UNTIL WS-CHOICE = 4\n"
+            "               ACCEPT WS-CHOICE\n"
+            '               DISPLAY "CHOICE=" WS-CHOICE\n'
+            "           END-PERFORM.\n"
+            "           STOP RUN.\n"
+        )
+
+        AGENT_CACHE.clear()
+        monkeypatch.setenv("USE_FALLBACK_CACHE", "false")
+        monkeypatch.setattr(
+            "backend.testing.router.scan_java_code",
+            lambda _code: SemgrepScanResult(findings=[], warnings=[]),
+        )
+
+        def _raise_offline(self, prompt, system=None, **kwargs):
+            raise httpx.ConnectError(
+                "offline",
+                request=httpx.Request("POST", "http://127.0.0.1:11434/api/generate"),
+            )
+
+        monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+
+        t0 = time.perf_counter()
+        client = TestClient(app)
+        mig_res = client.post(
+            "/api/migrate",
+            json={"file_name": "atm_menu.cbl", "cobol_code": atm_cobol},
+        )
+        assert mig_res.status_code == 200
+        java_code = mig_res.json()["data"]["java_code"]
+        assert "public class AtmMenu" in java_code
+        assert "_lg_" in java_code
+        assert "hasNextLong" in java_code
+
+        test_res = client.post(
+            "/api/test",
+            json={
+                "file_name": "atm_menu.cbl",
+                "cobol_code": atm_cobol,
+                "java_code": java_code,
+            },
+        )
+        elapsed = time.perf_counter() - t0
+        assert test_res.status_code == 200
+        t_body = test_res.json()
+        assert t_body["data"]["total"] == 1
+        assert "4" in t_body["data"]["test_results"][0]["input"]
+        assert elapsed < 5.0
+        if shutil.which("javac") and shutil.which("java"):
+            assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]
+
     def test_sql_example_cbl_compiles_with_zero_javac_errors(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -533,6 +597,70 @@ class TestArbitraryCobolPrograms:
         if shutil.which("javac") and shutil.which("java"):
             assert t_body["success"] is True
             assert t_body["data"]["passed"] == 1
+
+    def test_atm_interactive_loop_terminates_fast_with_loop_guard_and_menu_exit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import time
+        import httpx
+
+        atm_cobol = (
+            "       IDENTIFICATION DIVISION.\n"
+            "       PROGRAM-ID. ATM-MENU.\n"
+            "       DATA DIVISION.\n"
+            "       WORKING-STORAGE SECTION.\n"
+            "       01 WS-CHOICE PIC 9 VALUE 0.\n"
+            "       PROCEDURE DIVISION.\n"
+            "           PERFORM UNTIL WS-CHOICE = 4\n"
+            "               ACCEPT WS-CHOICE\n"
+            '               DISPLAY "CHOICE=" WS-CHOICE\n'
+            "           END-PERFORM.\n"
+            "           STOP RUN.\n"
+        )
+
+        AGENT_CACHE.clear()
+        monkeypatch.setenv("USE_FALLBACK_CACHE", "false")
+        monkeypatch.setattr(
+            "backend.testing.router.scan_java_code",
+            lambda _code: SemgrepScanResult(findings=[], warnings=[]),
+        )
+
+        def _raise_offline(self, prompt, system=None, **kwargs):
+            raise httpx.ConnectError(
+                "offline",
+                request=httpx.Request("POST", "http://127.0.0.1:11434/api/generate"),
+            )
+
+        monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+
+        t0 = time.perf_counter()
+        client = TestClient(app)
+        mig_res = client.post(
+            "/api/migrate",
+            json={"file_name": "atm_menu.cbl", "cobol_code": atm_cobol},
+        )
+        assert mig_res.status_code == 200
+        java_code = mig_res.json()["data"]["java_code"]
+        assert "public class AtmMenu" in java_code
+        assert "_lg_" in java_code
+        assert "hasNextLong" in java_code
+
+        test_res = client.post(
+            "/api/test",
+            json={
+                "file_name": "atm_menu.cbl",
+                "cobol_code": atm_cobol,
+                "java_code": java_code,
+            },
+        )
+        elapsed = time.perf_counter() - t0
+        assert test_res.status_code == 200
+        t_body = test_res.json()
+        assert t_body["data"]["total"] == 1
+        assert "4" in t_body["data"]["test_results"][0]["input"]
+        assert elapsed < 5.0
+        if shutil.which("javac") and shutil.which("java"):
+            assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]
 
     def test_main_app_cbl_no_unreachable_statement_errors(
         self, monkeypatch: pytest.MonkeyPatch
@@ -593,6 +721,70 @@ class TestArbitraryCobolPrograms:
             assert t_body["success"] is True
             assert t_body["data"]["passed"] == 1
 
+    def test_atm_interactive_loop_terminates_fast_with_loop_guard_and_menu_exit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import time
+        import httpx
+
+        atm_cobol = (
+            "       IDENTIFICATION DIVISION.\n"
+            "       PROGRAM-ID. ATM-MENU.\n"
+            "       DATA DIVISION.\n"
+            "       WORKING-STORAGE SECTION.\n"
+            "       01 WS-CHOICE PIC 9 VALUE 0.\n"
+            "       PROCEDURE DIVISION.\n"
+            "           PERFORM UNTIL WS-CHOICE = 4\n"
+            "               ACCEPT WS-CHOICE\n"
+            '               DISPLAY "CHOICE=" WS-CHOICE\n'
+            "           END-PERFORM.\n"
+            "           STOP RUN.\n"
+        )
+
+        AGENT_CACHE.clear()
+        monkeypatch.setenv("USE_FALLBACK_CACHE", "false")
+        monkeypatch.setattr(
+            "backend.testing.router.scan_java_code",
+            lambda _code: SemgrepScanResult(findings=[], warnings=[]),
+        )
+
+        def _raise_offline(self, prompt, system=None, **kwargs):
+            raise httpx.ConnectError(
+                "offline",
+                request=httpx.Request("POST", "http://127.0.0.1:11434/api/generate"),
+            )
+
+        monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+
+        t0 = time.perf_counter()
+        client = TestClient(app)
+        mig_res = client.post(
+            "/api/migrate",
+            json={"file_name": "atm_menu.cbl", "cobol_code": atm_cobol},
+        )
+        assert mig_res.status_code == 200
+        java_code = mig_res.json()["data"]["java_code"]
+        assert "public class AtmMenu" in java_code
+        assert "_lg_" in java_code
+        assert "hasNextLong" in java_code
+
+        test_res = client.post(
+            "/api/test",
+            json={
+                "file_name": "atm_menu.cbl",
+                "cobol_code": atm_cobol,
+                "java_code": java_code,
+            },
+        )
+        elapsed = time.perf_counter() - t0
+        assert test_res.status_code == 200
+        t_body = test_res.json()
+        assert t_body["data"]["total"] == 1
+        assert "4" in t_body["data"]["test_results"][0]["input"]
+        assert elapsed < 5.0
+        if shutil.which("javac") and shutil.which("java"):
+            assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]
+
     def test_sql_example_cbl_compiles_with_zero_javac_errors(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -663,3 +855,67 @@ class TestArbitraryCobolPrograms:
         if shutil.which("javac") and shutil.which("java"):
             assert t_body["success"] is True
             assert t_body["data"]["passed"] == 1
+
+    def test_atm_interactive_loop_terminates_fast_with_loop_guard_and_menu_exit(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import time
+        import httpx
+
+        atm_cobol = (
+            "       IDENTIFICATION DIVISION.\n"
+            "       PROGRAM-ID. ATM-MENU.\n"
+            "       DATA DIVISION.\n"
+            "       WORKING-STORAGE SECTION.\n"
+            "       01 WS-CHOICE PIC 9 VALUE 0.\n"
+            "       PROCEDURE DIVISION.\n"
+            "           PERFORM UNTIL WS-CHOICE = 4\n"
+            "               ACCEPT WS-CHOICE\n"
+            '               DISPLAY "CHOICE=" WS-CHOICE\n'
+            "           END-PERFORM.\n"
+            "           STOP RUN.\n"
+        )
+
+        AGENT_CACHE.clear()
+        monkeypatch.setenv("USE_FALLBACK_CACHE", "false")
+        monkeypatch.setattr(
+            "backend.testing.router.scan_java_code",
+            lambda _code: SemgrepScanResult(findings=[], warnings=[]),
+        )
+
+        def _raise_offline(self, prompt, system=None, **kwargs):
+            raise httpx.ConnectError(
+                "offline",
+                request=httpx.Request("POST", "http://127.0.0.1:11434/api/generate"),
+            )
+
+        monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+
+        t0 = time.perf_counter()
+        client = TestClient(app)
+        mig_res = client.post(
+            "/api/migrate",
+            json={"file_name": "atm_menu.cbl", "cobol_code": atm_cobol},
+        )
+        assert mig_res.status_code == 200
+        java_code = mig_res.json()["data"]["java_code"]
+        assert "public class AtmMenu" in java_code
+        assert "_lg_" in java_code
+        assert "hasNextLong" in java_code
+
+        test_res = client.post(
+            "/api/test",
+            json={
+                "file_name": "atm_menu.cbl",
+                "cobol_code": atm_cobol,
+                "java_code": java_code,
+            },
+        )
+        elapsed = time.perf_counter() - t0
+        assert test_res.status_code == 200
+        t_body = test_res.json()
+        assert t_body["data"]["total"] == 1
+        assert "4" in t_body["data"]["test_results"][0]["input"]
+        assert elapsed < 5.0
+        if shutil.which("javac") and shutil.which("java"):
+            assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]

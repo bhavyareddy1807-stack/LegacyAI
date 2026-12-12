@@ -148,11 +148,11 @@ def run_cobol(
             )
             return CobolRunResult(
                 success=proc.returncode == 0,
-                stdout=proc.stdout,
-                stderr=proc.stderr,
+                stdout=(proc.stdout or "")[:4000],
+                stderr=(proc.stderr or "")[:4000],
                 returncode=proc.returncode,
                 mode="cobc",
-                error=None if proc.returncode == 0 else proc.stderr.strip() or "COBOL runtime error",
+                error=None if proc.returncode == 0 else (proc.stderr or "").strip()[:4000] or "COBOL runtime error",
             )
         except subprocess.TimeoutExpired:
             return CobolRunResult(
@@ -172,7 +172,7 @@ def run_cobol(
         if in_mem_out is not None:
             return CobolRunResult(
                 success=True,
-                stdout=in_mem_out,
+                stdout=in_mem_out[:4000],
                 stderr="",
                 returncode=0,
                 mode="in_memory",

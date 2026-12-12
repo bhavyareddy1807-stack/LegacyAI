@@ -22,6 +22,7 @@ from backend.testing.equivalence_engine import (
     EquivalenceSuiteResult,
     outputs_match,
     run_equivalence_suite,
+    synthesize_stdin_for_cobol,
 )
 from backend.testing.github_publisher import (
     PublishRequest,
@@ -108,55 +109,9 @@ def _resolve_repo_paths(repo_path: str, file_name: str) -> tuple[Path, Path]:
     return cobol_file, cases_file
 
 
-_SAMPLE_NUMBERS = ("100", "5", "12", "10", "20", "1")
-_ACCEPT_STMT_RE = re.compile(r"\bACCEPT\s+([A-Za-z0-9-]+)", re.IGNORECASE)
-_PIC_LOOKUP_RE = re.compile(
-    r"^\s*(?:0[1-9]|[1-4]\d|77)\s+([A-Za-z0-9-]+)\s+.*?PIC(?:TURE)?\s+(?:IS\s+)?([^\s.]+)",
-    re.IGNORECASE,
-)
-
-
 def _synthesize_stdin_for_cobol(cobol_code: str) -> str:
-    """Synthesize program-aware stdin matching ACCEPT statements and PIC clauses."""
-    pic_map: dict[str, str] = {}
-    in_proc = False
-    accept_vars: list[str] = []
-
-    for line in (cobol_code or "").splitlines():
-        if len(line) >= 7 and line[6] in ("*", "/"):
-            continue
-        stripped = line.lstrip()
-        if stripped.startswith("*>") or stripped.startswith("*"):
-            continue
-        if len(line) >= 6 and line[:6].isdigit():
-            line = line[6:]
-        clean = line.split("*>")[0]
-        up = clean.strip().upper()
-        if "PROCEDURE DIVISION" in up:
-            in_proc = True
-            continue
-        if not in_proc:
-            m = _PIC_LOOKUP_RE.match(clean)
-            if m:
-                pic_map[m.group(1).upper()] = m.group(2).upper()
-        else:
-            for am in _ACCEPT_STMT_RE.finditer(clean):
-                accept_vars.append(am.group(1).upper())
-
-    if not accept_vars:
-        return ""
-
-    values: list[str] = []
-    num_idx = 0
-    for var in accept_vars:
-        pic = pic_map.get(var, "")
-        if "X" in pic or "A" in pic:
-            values.append("SAMPLE")
-        else:
-            values.append(_SAMPLE_NUMBERS[num_idx % len(_SAMPLE_NUMBERS)])
-            num_idx += 1
-
-    return "\n".join(values) + "\n"
+    """Synthesize program-aware stdin matching ACCEPT statements and menu-exit conditions."""
+    return synthesize_stdin_for_cobol(cobol_code)
 
 
 def _run_smoke_test(cobol_source: str, java_code: str) -> EquivalenceSuiteResult:

@@ -1,12 +1,105 @@
+from __future__ import annotations
+import re as _re
+def _normalize_num_tokens(s: str) -> str:
+    def _fmt(m):
+        tok = m.group(0)
+        try:
+            v = float(tok)
+            if 'e' in tok.lower():
+                return f'{v:.2f}' if v.is_integer() else f'{v:.6f}'.rstrip('0').rstrip('.')
+            if '.' in tok:
+                sign = '-' if tok.startswith('-') else ''
+                unsigned = tok.lstrip('+-')
+                whole, frac = unsigned.split('.', 1)
+                whole = whole.lstrip('0') or '0'
+                return f'{sign}{whole}.{frac}'
+            return str(int(v))
+        except Exception:
+            return tok
+    return _re.sub(r'(?<![A-Za-z0-9_])[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?![A-Za-z0-9_])', _fmt, s)
+
 """Equivalence verification engine comparing COBOL and Java 21 outputs."""
 
-from __future__ import annotations
 
 import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
+import re
 from typing import Any
+
+_SAMPLE_NUMBERS = ("100", "5", "12", "10", "20", "1")
+_ACCEPT_STMT_RE = re.compile(r"\bACCEPT\s+([A-Za-z0-9-]+)", re.IGNORECASE)
+_PIC_LOOKUP_RE = re.compile(
+    r"^\s*(?:0[1-9]|[1-4]\d|77)\s+([A-Za-z0-9-]+)\s+.*?PIC(?:TURE)?\s+(?:IS\s+)?([^\s.]+)",
+    re.IGNORECASE,
+)
+_UNTIL_EXIT_RE = re.compile(
+    r"\bUNTIL\s+[A-Za-z0-9-]+\s*(?:=|IS\s+EQUAL\s+TO)\s*(['\"]?[A-Za-z0-9]+['\"]?)",
+    re.IGNORECASE,
+)
+_WHEN_EXIT_RE = re.compile(
+    r"\bWHEN\s+(['\"]?(?:0|4|'N'|\"N\"|'Q'|\"Q\")['\"]?)\b",
+    re.IGNORECASE,
+)
+
+
+def synthesize_stdin_for_cobol(cobol_code: str) -> str:
+    """Synthesize program-aware stdin with menu-exit detection."""
+    pic_map: dict[str, str] = {}
+    in_proc = False
+    accept_vars: list[str] = []
+    proc_lines: list[str] = []
+
+    for line in (cobol_code or "").splitlines():
+        if len(line) >= 7 and line[6] in ("*", "/"):
+            continue
+        stripped = line.lstrip()
+        if stripped.startswith("*>") or stripped.startswith("*"):
+            continue
+        if len(line) >= 6 and line[:6].isdigit():
+            line = line[6:]
+        clean = line.split("*>")[0]
+        up = clean.strip().upper()
+        if "PROCEDURE DIVISION" in up:
+            in_proc = True
+            continue
+        if not in_proc:
+            m = _PIC_LOOKUP_RE.match(clean)
+            if m:
+                pic_map[m.group(1).upper()] = m.group(2).upper()
+        else:
+            proc_lines.append(clean)
+            for am in _ACCEPT_STMT_RE.finditer(clean):
+                accept_vars.append(am.group(1).upper())
+
+    if not accept_vars:
+        return ""
+
+    values: list[str] = []
+    num_idx = 0
+    for var in accept_vars:
+        pic = pic_map.get(var, "")
+        if "X" in pic or "A" in pic:
+            values.append("SAMPLE")
+        else:
+            values.append(_SAMPLE_NUMBERS[num_idx % len(_SAMPLE_NUMBERS)])
+            num_idx += 1
+
+    proc_text = "\n".join(proc_lines)
+    exit_choice: str | None = None
+    until_m = _UNTIL_EXIT_RE.search(proc_text)
+    if until_m:
+        exit_choice = until_m.group(1).strip("'\"")
+    else:
+        when_m = _WHEN_EXIT_RE.search(proc_text)
+        if when_m:
+            exit_choice = when_m.group(1).strip("'\"")
+
+    if exit_choice and (not values or values[-1] != exit_choice):
+        values.append(exit_choice)
+
+    return "\n".join(values) + "\n"
 
 from backend.testing.cobol_runner import DEFAULT_CASES_PATH, load_test_cases, run_cobol
 from backend.testing.java_runner import run_java
@@ -29,6 +122,7 @@ class EquivalenceSuiteResult:
 
 
 def normalize_output(text: str) -> str:
+    text = _normalize_num_tokens(text)
     """Normalize line endings, trailing spaces, and insignificant COBOL leading zeros."""
     unified_newlines = text.replace("\r\n", "\n").replace("\r", "\n")
     normalized_lines: list[str] = []

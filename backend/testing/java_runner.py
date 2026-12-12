@@ -121,12 +121,12 @@ def run_java(
             )
             return JavaRunResult(
                 success=False,
-                stdout=compile_proc.stdout,
-                stderr=compile_proc.stderr,
+                stdout=(compile_proc.stdout or "")[:4000],
+                stderr=(compile_proc.stderr or "")[:4000],
                 returncode=compile_proc.returncode,
                 class_name=resolved_class,
                 stage="compile",
-                error=err_msg,
+                error=err_msg[:4000],
             )
 
         run_proc = subprocess.run(
@@ -139,14 +139,14 @@ def run_java(
         )
         return JavaRunResult(
             success=run_proc.returncode == 0,
-            stdout=run_proc.stdout,
-            stderr=run_proc.stderr,
+            stdout=(run_proc.stdout or "")[:4000],
+            stderr=(run_proc.stderr or "")[:4000],
             returncode=run_proc.returncode,
             class_name=resolved_class,
             stage="run",
             error=None
             if run_proc.returncode == 0
-            else (run_proc.stderr.strip() or "Java runtime error"),
+            else ((run_proc.stderr or "").strip()[:4000] or "Java runtime error"),
         )
     except subprocess.TimeoutExpired as exc:
         stage = "compile" if "javac" in str(exc.cmd) else "run"

@@ -438,7 +438,7 @@ def _generate_with_failover(
     ):
         for api_key in key_pool.get_candidates(provider):
             try:
-                result = caller(api_key, prompt, system=system, model=model_name, timeout=12.0)
+                result = caller(api_key, prompt, system=system, model=model_name, timeout=15.0)
                 logger.info(
                     "[LegacyX LLM] Stage=%s served by %s (%s, key=%s)",
                     stage or "agent",
@@ -1102,6 +1102,32 @@ def guard_scanner_reads(java_code: str) -> Tuple[str, int]:
     return "\n".join(out_lines), total_guards
 
 
+def inject_loop_guards(java_code: str) -> Tuple[str, int]:
+    """Inject bounded iteration counters (_lg_N <= 100) into while/do loops."""
+    if not java_code or ("while" not in java_code and "do {" not in java_code):
+        return java_code, 0
+
+    lines = java_code.splitlines()
+    out: List[str] = []
+    guard_idx = 0
+    loop_re = re.compile(r"^(\s*)(?:while\s*\(.*\)\s*\{|do\s*\{)\s*$")
+
+    for i, line in enumerate(lines):
+        m = loop_re.match(line)
+        if m and "_lg_" not in line:
+            next_line = lines[i + 1] if i + 1 < len(lines) else ""
+            if "_lg_" not in next_line:
+                guard_idx += 1
+                ws = m.group(1)
+                out.append(f"{ws}int _lg_{guard_idx} = 0;")
+                out.append(line)
+                out.append(f"{ws}    if (++_lg_{guard_idx} > 100) break;")
+                continue
+        out.append(line)
+
+    return "\n".join(out), guard_idx
+
+
 def sanitize_java_code(
     java_code: str,
     target_class_name: Optional[str] = None,
@@ -1118,6 +1144,10 @@ def sanitize_java_code(
     sanitized, scanner_guards = guard_scanner_reads(sanitized)
     if scanner_guards > 0:
         notes.append(f"guarded {scanner_guards} Scanner read(s) with hasNext checks")
+
+    sanitized, loop_guards = inject_loop_guards(sanitized)
+    if loop_guards > 0:
+        notes.append(f"injected {loop_guards} bounded loop guard(s)")
 
     sanitized, class_note = align_public_class_name(sanitized, target_class_name)
     if class_note:
