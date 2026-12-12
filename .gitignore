@@ -10,6 +10,12 @@ __pycache__/
 .coverage
 htmlcov/
 
+# Frontend / Node
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+
 # Environment variables & secrets
 .env
 .env.*
