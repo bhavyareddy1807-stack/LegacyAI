@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import usePipeline from './hooks/usePipeline';
+import LandingPage from './components/landing/LandingPage';
 import LoginDashboard from './components/auth/LoginDashboard';
-import Navbar from './components/layout/Navbar';
+import Sidebar from './components/layout/Sidebar';
+import ProfilePage from './components/profile/ProfilePage';
 import UploadWorkspace from './components/workspace/UploadWorkspace';
 import MigrationProcessing from './components/workspace/MigrationProcessing';
 import CodeDiffViewer from './components/workspace/CodeDiffViewer';
-import BusinessRules from './components/workspace/BusinessRules';
-import ReviewFindings from './components/workspace/ReviewFindings';
 import TestReport from './components/workspace/TestReport';
 import MigrationReport from './components/workspace/MigrationReport';
 import { Alert } from './components/ui/Alert';
@@ -43,8 +43,8 @@ export default function App() {
       return null;
     }
   });
-  const [activeNavTab, setActiveNavTab] = useState('upload');
-  const [targetLanguage, setTargetLanguage] = useState('Java (Spring Boot)');
+  const [publicPage, setPublicPage] = useState('landing');
+  const [targetLanguage, setTargetLanguage] = useState('Java');
   const [history, setHistory] = useState(loadHistory);
   const [selectedHistoryId, setSelectedHistoryId] = useState(null);
   const activeRunIdRef = useRef(null);
@@ -70,7 +70,6 @@ export default function App() {
     uploadedFiles[0]?.name || (pastedCobolCode.trim() ? 'pasted_program.cbl' : 'program.cbl');
   const javaFileName = toJavaFileName(cobolFileName);
 
-  // Persist current migration run into localStorage history whenever results update
   useEffect(() => {
     if (!activeRunIdRef.current) return;
     const runId = activeRunIdRef.current;
@@ -87,6 +86,8 @@ export default function App() {
       cobolFileName,
       javaFileName,
       javaCode: pipelineData.javaCode,
+      rules: pipelineData.rules,
+      unsupportedConstructs: pipelineData.unsupportedConstructs,
       testResults: pipelineData.testResults,
       testsExecuted: pipelineData.testsExecuted,
       errors: pipelineData.errors,
@@ -112,6 +113,8 @@ export default function App() {
     cobolFileName,
     javaFileName,
     pipelineData.javaCode,
+    pipelineData.rules,
+    pipelineData.unsupportedConstructs,
     pipelineData.testResults,
     pipelineData.testsExecuted,
     pipelineData.errors,
@@ -119,16 +122,20 @@ export default function App() {
     pipelineData.findings,
   ]);
 
+  // Public Pages: Landing Page -> Login Page
   if (!user) {
-    return (
-      <LoginDashboard
-        onLogin={(userData) => {
-          setUser(userData);
-          setCurrentView('upload');
-          setActiveNavTab('upload');
-        }}
-      />
-    );
+    if (publicPage === 'login') {
+      return (
+        <LoginDashboard
+          onBackToLanding={() => setPublicPage('landing')}
+          onLogin={(userData) => {
+            setUser(userData);
+            setCurrentView('upload');
+          }}
+        />
+      );
+    }
+    return <LandingPage onNavigateLogin={() => setPublicPage('login')} />;
   }
 
   const handleUpdateUser = (updatedUser) => {
@@ -140,11 +147,6 @@ export default function App() {
     }
   };
 
-  const handleSelectTab = (tabId, view) => {
-    setActiveNavTab(tabId);
-    setCurrentView(view);
-  };
-
   const handleStartMigration = () => {
     activeRunIdRef.current = `run-${Date.now()}`;
     runPipeline();
@@ -153,19 +155,17 @@ export default function App() {
   const handleLogout = () => {
     localStorage.removeItem('legacyai_user');
     setUser(null);
+    setPublicPage('landing');
   };
 
   const {
     cobolCode = '',
     javaCode = '',
     rules = [],
-    risks = [],
     findings = [],
+    unsupportedConstructs = [],
     testResults = [],
     testsExecuted = false,
-    cobolExecStatus = 'Not Executed',
-    javaExecStatus = 'Not Executed',
-    comparisonStatus = 'Pending Validation',
     traceability = [],
     warnings = [],
     errors = [],
@@ -173,30 +173,16 @@ export default function App() {
     repairLogs = [],
   } = pipelineData;
 
-  const effectiveTab =
-    currentView === 'processing'
-      ? 'upload'
-      : activeNavTab === 'home' && currentView === 'upload'
-        ? 'home'
-        : currentView;
-
-  const sessionFileCount = Math.max(
-    uploadedFiles.length + (pastedCobolCode.trim() ? 1 : 0),
-    history.length
-  );
-
   return (
-    <div className="min-h-screen bg-[#F0F6FF] text-[#0F172A] flex flex-col">
-      <Navbar
-        activeTab={effectiveTab}
-        onSelectTab={handleSelectTab}
+    <div className="min-h-screen bg-[#F0F6FF] text-[#0F172A] flex flex-col lg:flex-row">
+      <Sidebar
+        activeView={currentView}
+        onSelectView={setCurrentView}
         user={user}
-        onUpdateUser={handleUpdateUser}
-        sessionFileCount={sessionFileCount}
         onLogout={handleLogout}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-8 space-y-8 transition-opacity duration-200 motion-reduce:transition-none">
         {currentView !== 'processing' && errors.length > 0 && (
           <Alert variant="error" title="Backend Execution Error">
             <ul className="list-disc pl-4 space-y-0.5">
@@ -236,51 +222,35 @@ export default function App() {
             isRunning={isRunning}
             errors={errors}
             warnings={warnings}
+            unsupportedConstructs={unsupportedConstructs}
             hasJavaCode={Boolean(javaCode)}
-            onBackToUpload={() => handleSelectTab('upload', 'upload')}
-            onGoToComparison={() => handleSelectTab('comparison', 'comparison')}
+            onBackToUpload={() => setCurrentView('upload')}
+            onGoToComparison={() => setCurrentView('comparison')}
           />
         )}
 
         {currentView === 'comparison' && (
-          <div className="space-y-8">
-            <CodeDiffViewer
-              cobolCode={cobolCode}
-              javaCode={javaCode}
-              traceability={traceability}
-              rules={rules}
-              activeTrace={activeTrace}
-              onSelectTrace={setActiveTrace}
-              cobolFileName={cobolFileName}
-              javaFileName={javaFileName}
-            />
-
-            {(rules.length > 0 || risks.length > 0 || findings.length > 0) && (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 items-start">
-                <BusinessRules
-                  rules={rules}
-                  risks={risks}
-                  traceability={traceability}
-                  activeTrace={activeTrace}
-                  onSelectTrace={setActiveTrace}
-                />
-                <ReviewFindings
-                  findings={findings}
-                  activeTrace={activeTrace}
-                  onSelectTrace={setActiveTrace}
-                />
-              </div>
-            )}
-          </div>
+          <CodeDiffViewer
+            cobolCode={cobolCode}
+            javaCode={javaCode}
+            traceability={traceability}
+            rules={rules}
+            findings={findings}
+            unsupportedConstructs={unsupportedConstructs}
+            testResults={testResults}
+            testsExecuted={testsExecuted}
+            activeTrace={activeTrace}
+            onSelectTrace={setActiveTrace}
+            cobolFileName={cobolFileName}
+            javaFileName={javaFileName}
+          />
         )}
 
         {currentView === 'testing' && (
           <TestReport
+            cobolCode={cobolCode}
             testResults={testResults}
             testsExecuted={testsExecuted}
-            cobolExecStatus={cobolExecStatus}
-            javaExecStatus={javaExecStatus}
-            comparisonStatus={comparisonStatus}
             semgrepSummary={semgrepSummary}
             repairLogs={repairLogs}
             onRunEquivalenceTests={runEquivalenceTests}
@@ -293,6 +263,8 @@ export default function App() {
             cobolFileName={cobolFileName}
             javaFileName={javaFileName}
             javaCode={javaCode}
+            rules={rules}
+            unsupportedConstructs={unsupportedConstructs}
             testResults={testResults}
             testsExecuted={testsExecuted}
             errors={errors}
@@ -301,6 +273,18 @@ export default function App() {
             history={history}
             selectedHistoryId={selectedHistoryId}
             onSelectHistory={setSelectedHistoryId}
+          />
+        )}
+
+        {currentView === 'profile' && (
+          <ProfilePage
+            user={user}
+            onUpdateUser={handleUpdateUser}
+            history={history}
+            onSelectHistoryRun={(runId) => {
+              setSelectedHistoryId(runId);
+              setCurrentView('report');
+            }}
           />
         )}
       </main>
