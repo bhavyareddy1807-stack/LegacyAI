@@ -243,3 +243,28 @@ def test_post_api_publish_route(monkeypatch):
     payload = response.json()
     assert payload["success"] is True
     assert payload["data"]["pr_url"] == "https://github.com/acme/legacy-repo/pull/99"
+
+
+def test_post_api_test_inline_pasted_program_smoke_execution(monkeypatch):
+    monkeypatch.setattr(
+        testing_router,
+        "scan_java_code",
+        lambda _code: SemgrepScanResult(findings=[], warnings=[]),
+    )
+    client = _create_test_client()
+    response = client.post(
+        "/api/test",
+        json={
+            "repo_path": "../samples",
+            "file_name": "pasted_program.cbl",
+            "cobol_code": "       IDENTIFICATION DIVISION.\n       PROGRAM-ID. HELLO.\n       PROCEDURE DIVISION.\n           DISPLAY 'HELLO'.\n           STOP RUN.",
+            "java_code": 'public class Hello { public static void main(String[] args) { System.out.println("HELLO"); } }',
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["success"] is True
+    assert payload["status"] == "warning"
+    assert payload["data"]["passed"] == 1
+    assert payload["data"]["total"] == 1
+    assert payload["data"]["test_results"][0]["status"] == "PASS"

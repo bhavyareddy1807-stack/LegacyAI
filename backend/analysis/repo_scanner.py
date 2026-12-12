@@ -2,11 +2,34 @@
 from pathlib import Path
 from typing import Any, Dict, List
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def resolve_repo_path(repo_path: str) -> Path:
+    """Resolve a repository path, falling back to REPO_ROOT/samples when needed."""
+    candidate = Path(repo_path)
+    resolved = candidate.resolve()
+    if resolved.exists():
+        return resolved
+
+    if not candidate.is_absolute():
+        from_root = (REPO_ROOT / repo_path.lstrip("./\\")).resolve()
+        if from_root.exists():
+            return from_root
+
+        if candidate.name == "samples":
+            samples_dir = (REPO_ROOT / "samples").resolve()
+            if samples_dir.exists():
+                return samples_dir
+
+    return resolved
+
+
 def scan_repository(repo_path: str) -> Dict[str, Any]:
     """
     Scan a repository directory and identify COBOL source files.
     """
-    root = Path(repo_path).resolve()
+    root = resolve_repo_path(repo_path)
 
     if not root.exists():
         return {

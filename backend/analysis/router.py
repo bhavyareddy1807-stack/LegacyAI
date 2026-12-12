@@ -7,12 +7,17 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter
 
-from backend.analysis.cobol_parser import parse_cobol_file
+from backend.analysis.cobol_parser import parse_cobol_file, parse_cobol_source
 from backend.analysis.dependency_graph import build_dependency_graph
-from backend.analysis.repo_scanner import scan_repository
+from backend.analysis.repo_scanner import resolve_repo_path, scan_repository
 from backend.analysis.risk_radar import analyze_risks
 from backend.analysis.rule_extractor import extract_rules
-from backend.schemas import StageRequest, TraceabilityItem, UnifiedResponse
+from backend.schemas import (
+    StageRequest,
+    TraceabilityItem,
+    UnifiedResponse,
+    extract_inline_cobol,
+)
 
 router = APIRouter(prefix="/api", tags=["Analysis"])
 
@@ -32,6 +37,28 @@ def _dedupe_messages(*message_lists: List[str]) -> List[str]:
 @router.post("/discover", response_model=UnifiedResponse)
 def discover_repository(request: StageRequest) -> UnifiedResponse:
     """Scan a repository directory and return discovered COBOL source files."""
+    inline_cobol = extract_inline_cobol(request)
+    if inline_cobol:
+        uploaded_names = [
+            str(item.get("name"))
+            for item in (request.files or [])
+            if isinstance(item, dict) and item.get("name")
+        ]
+        if not uploaded_names:
+            uploaded_names = [request.file_name or "pasted_program.cbl"]
+        return UnifiedResponse(
+            success=True,
+            stage="discovery",
+            status="completed",
+            data={
+                "repo_path": str(resolve_repo_path(request.repo_path)),
+                "cobol_files": uploaded_names,
+                "total_files": len(uploaded_names),
+            },
+            errors=[],
+            warnings=[],
+        )
+
     scan_result = scan_repository(request.repo_path)
     errors = list(scan_result.get("errors") or [])
     warnings: List[str] = []
@@ -73,24 +100,37 @@ def discover_repository(request: StageRequest) -> UnifiedResponse:
 
 @router.post("/analyze", response_model=UnifiedResponse)
 def analyze_cobol(request: StageRequest) -> UnifiedResponse:
-    """Parse a COBOL file and run rule extraction, dependency graph, and risk radar."""
-    repo_root = Path(request.repo_path).resolve()
-    if not repo_root.exists() or not repo_root.is_dir():
-        return UnifiedResponse(
-            success=False,
-            stage="analysis",
-            status="failed",
-            data={
-                "repo_path": str(repo_root),
-                "file_name": request.file_name,
-            },
-            errors=[f"Repository path does not exist or is not a directory: {repo_root}"],
-            warnings=[],
-            traceability=[],
-        )
+    """Parse a COBOL file (or inline COBOL source) and run rules, graph, and risk radar."""
+    repo_root = resolve_repo_path(request.repo_path)
+    inline_cobol = extract_inline_cobol(request)
 
-    target_file = (repo_root / request.file_name).resolve()
-    parsed = parse_cobol_file(str(target_file))
+    if inline_cobol:
+        target_label = request.file_name or "pasted_program.cbl"
+        target_file = Path(target_label)
+        raw_cobol_code = inline_cobol
+        parsed = parse_cobol_source(inline_cobol, file_path=target_label)
+    else:
+        if not repo_root.exists() or not repo_root.is_dir():
+            return UnifiedResponse(
+                success=False,
+                stage="analysis",
+                status="failed",
+                data={
+                    "repo_path": str(repo_root),
+                    "file_name": request.file_name,
+                },
+                errors=[f"Repository path does not exist or is not a directory: {repo_root}"],
+                warnings=[],
+                traceability=[],
+            )
+
+        target_file = (repo_root / request.file_name).resolve()
+        raw_cobol_code = (
+            target_file.read_text(encoding="utf-8", errors="replace")
+            if target_file.is_file()
+            else ""
+        )
+        parsed = parse_cobol_file(str(target_file))
     if not parsed.get("success"):
         return UnifiedResponse(
             success=False,
@@ -151,6 +191,7 @@ def analyze_cobol(request: StageRequest) -> UnifiedResponse:
         "file_name": parsed.get("file_name"),
         "file_path": parsed.get("file_path"),
         "program_id": parsed.get("program_id"),
+        "cobol_code": raw_cobol_code,
         "total_lines": parsed.get("total_lines", 0),
         "divisions": parsed.get("divisions", {}),
         "variables": parsed.get("variables", []),

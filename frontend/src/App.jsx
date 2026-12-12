@@ -34,7 +34,61 @@ function loadHistory() {
   }
 }
 
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null, errorInfo: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+
+  componentDidCatch(error, errorInfo) {
+    this.setState({ error, errorInfo });
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#F0F6FF] p-8 flex items-center justify-center">
+          <div className="max-w-2xl w-full rounded-2xl border border-rose-200 bg-white p-6 shadow-sm space-y-4">
+            <h1 className="text-lg font-bold text-rose-700">
+              UI Render Error
+            </h1>
+            <p className="text-sm text-[#0F172A] font-mono bg-rose-50 border border-rose-200 rounded-lg p-3">
+              {this.state.error?.message || String(this.state.error || 'Unknown render error')}
+            </p>
+            {(this.state.error?.stack || this.state.errorInfo?.componentStack) && (
+              <pre className="text-xs text-[#475569] bg-slate-50 border border-slate-200 rounded-lg p-3 overflow-auto max-h-64">
+                {this.state.error?.stack || ''}
+                {this.state.errorInfo?.componentStack || ''}
+              </pre>
+            )}
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, error: null, errorInfo: null })}
+              className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+            >
+              Recover &amp; Return
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
+  return (
+    <ErrorBoundary>
+      <AppContent />
+    </ErrorBoundary>
+  );
+}
+
+function AppContent() {
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem('legacyai_user');
@@ -63,6 +117,7 @@ export default function App() {
     setActiveTrace,
     runPipeline,
     runEquivalenceTests,
+    runRepairAndRetest,
   } = usePipeline();
 
   const cobolFileName =
@@ -154,23 +209,21 @@ export default function App() {
     setUser(null);
   };
 
-  const {
-    cobolCode = '',
-    javaCode = '',
-    rules = [],
-    risks = [],
-    findings = [],
-    testResults = [],
-    testsExecuted = false,
-    cobolExecStatus = 'Not Executed',
-    javaExecStatus = 'Not Executed',
-    comparisonStatus = 'Pending Validation',
-    traceability = [],
-    warnings = [],
-    errors = [],
-    semgrepSummary = '',
-    repairLogs = [],
-  } = pipelineData;
+  const cobolCode = typeof pipelineData?.cobolCode === 'string' ? pipelineData.cobolCode : '';
+  const javaCode = typeof pipelineData?.javaCode === 'string' ? pipelineData.javaCode : '';
+  const rules = Array.isArray(pipelineData?.rules) ? pipelineData.rules : [];
+  const risks = Array.isArray(pipelineData?.risks) ? pipelineData.risks : [];
+  const findings = Array.isArray(pipelineData?.findings) ? pipelineData.findings : [];
+  const testResults = Array.isArray(pipelineData?.testResults) ? pipelineData.testResults : [];
+  const testsExecuted = Boolean(pipelineData?.testsExecuted);
+  const cobolExecStatus = pipelineData?.cobolExecStatus || 'Not Executed';
+  const javaExecStatus = pipelineData?.javaExecStatus || 'Not Executed';
+  const comparisonStatus = pipelineData?.comparisonStatus || 'Pending Validation';
+  const traceability = Array.isArray(pipelineData?.traceability) ? pipelineData.traceability : [];
+  const warnings = Array.isArray(pipelineData?.warnings) ? pipelineData.warnings : [];
+  const errors = Array.isArray(pipelineData?.errors) ? pipelineData.errors : [];
+  const semgrepSummary = typeof pipelineData?.semgrepSummary === 'string' ? pipelineData.semgrepSummary : '';
+  const repairLogs = Array.isArray(pipelineData?.repairLogs) ? pipelineData.repairLogs : [];
 
   const effectiveTab =
     currentView === 'processing'
@@ -276,7 +329,9 @@ export default function App() {
               comparisonStatus={comparisonStatus}
               semgrepSummary={semgrepSummary}
               repairLogs={repairLogs}
+              errors={errors}
               onRunEquivalenceTests={runEquivalenceTests}
+              onRepairAndRetest={runRepairAndRetest}
               isTesting={isTesting}
             />
           </div>
@@ -291,7 +346,9 @@ export default function App() {
             comparisonStatus={comparisonStatus}
             semgrepSummary={semgrepSummary}
             repairLogs={repairLogs}
+            errors={errors}
             onRunEquivalenceTests={runEquivalenceTests}
+            onRepairAndRetest={runRepairAndRetest}
             isTesting={isTesting}
           />
         )}

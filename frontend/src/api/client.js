@@ -15,7 +15,7 @@ export const STAGE_ENDPOINTS = {
 
 export const apiClient = axios.create({
   baseURL: DEFAULT_BASE_URL,
-  timeout: 20000,
+  timeout: 60000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -102,6 +102,15 @@ export async function runStage(stage, payload = {}, useMock = false) {
 
     if (payload.cobol_code) {
       requestBody.cobol_code = payload.cobol_code;
+    }
+    if (payload.java_code) {
+      requestBody.java_code = payload.java_code;
+    }
+    if (payload.test_errors) {
+      requestBody.test_errors = payload.test_errors;
+    }
+    if (typeof payload.attempt_count === 'number') {
+      requestBody.attempt_count = payload.attempt_count;
     }
     if (Array.isArray(payload.files) && payload.files.length > 0) {
       requestBody.files = payload.files;

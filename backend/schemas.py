@@ -11,11 +11,30 @@ class StageRequest(BaseModel):
     repo_path: str = "../samples"
     file_name: str = "loan_calculator.cbl"
     cobol_code: Optional[str] = None
+    cobol_source: Optional[str] = None
+    source_code: Optional[str] = None
+    files: Optional[List[dict]] = None
     extracted_rules: Optional[List[dict]] = None
     java_code: Optional[str] = None
     findings: Optional[List[dict]] = None
     test_errors: Optional[str] = None
     attempt_count: int = 0
+
+
+def extract_inline_cobol(req: Any) -> str:
+    """Return inline COBOL source from StageRequest/TestRequest fields or uploaded files."""
+    for attr in ("cobol_code", "cobol_source", "source_code"):
+        val = getattr(req, attr, None)
+        if isinstance(val, str) and val.strip():
+            return val
+
+    files = getattr(req, "files", None) or []
+    for item in files:
+        if isinstance(item, dict):
+            content = item.get("content")
+            if isinstance(content, str) and content.strip():
+                return content
+    return ""
 
 
 class TraceabilityItem(BaseModel):

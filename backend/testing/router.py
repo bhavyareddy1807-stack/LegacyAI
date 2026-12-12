@@ -5,16 +5,29 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Callable
 
+import time
+
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from backend.testing.cobol_runner import DEFAULT_CASES_PATH, load_test_cases
-from backend.testing.equivalence_engine import run_equivalence_suite
+from backend.schemas import extract_inline_cobol
+from backend.testing.cobol_runner import (
+    DEFAULT_CASES_PATH,
+    is_cobc_available,
+    load_test_cases,
+    run_cobol,
+)
+from backend.testing.equivalence_engine import (
+    EquivalenceSuiteResult,
+    outputs_match,
+    run_equivalence_suite,
+)
 from backend.testing.github_publisher import (
     PublishRequest,
     PublishResponse,
     publish_to_github,
 )
+from backend.testing.java_runner import run_java
 from backend.testing.semgrep_scanner import scan_java_code
 
 MAX_REPAIR_ATTEMPTS = 2
@@ -28,9 +41,13 @@ RepairCallback = Callable[[str, list[str]], str]
 class TestRequest(BaseModel):
     """Request payload for `POST /api/test`."""
 
-    repo_path: str
-    file_name: str
-    java_code: str
+    repo_path: str = "../samples"
+    file_name: str = "loan_calculator.cbl"
+    java_code: str = ""
+    cobol_code: str | None = None
+    cobol_source: str | None = None
+    source_code: str | None = None
+    files: list[dict[str, Any]] | None = None
 
 
 class TestCaseResult(BaseModel):
@@ -90,6 +107,55 @@ def _resolve_repo_paths(repo_path: str, file_name: str) -> tuple[Path, Path]:
     return cobol_file, cases_file
 
 
+def _run_smoke_test(cobol_source: str, java_code: str) -> EquivalenceSuiteResult:
+    """Run a default Java compile + smoke execution check when no JSON suite exists."""
+    start = time.perf_counter()
+    java_res = run_java(java_source=java_code, stdin_data="")
+    duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
+    java_out = java_res.stdout.strip()
+
+    if is_cobc_available():
+        cobol_res = run_cobol(cobol_source=cobol_source, stdin_data="")
+        cobol_out = cobol_res.stdout.strip()
+        if cobol_res.success and java_res.success and outputs_match(cobol_out, java_out):
+            status, passed, failed, errors = "PASS", 1, 0, []
+        else:
+            status, passed, failed = "FAIL", 0, 1
+            errors = [
+                cobol_res.error
+                or java_res.error
+                or "Smoke execution output mismatch between COBOL and Java."
+            ]
+    else:
+        cobol_out = "(smoke execution — no reference test cases)"
+        if java_res.success:
+            status, passed, failed, errors = "PASS", 1, 0, []
+        else:
+            status, passed, failed = "FAIL", 0, 1
+            errors = [f"TC01 Java {java_res.stage} error: {java_res.error or java_res.stderr}"]
+            if not java_out:
+                java_out = java_res.error or java_res.stderr.strip()
+
+    return EquivalenceSuiteResult(
+        passed=passed,
+        failed=failed,
+        total=1,
+        pass_rate=100.0 if passed == 1 else 0.0,
+        test_results=[
+            {
+                "case_id": "TC01",
+                "label": "smoke_execution",
+                "input": "",
+                "cobol_out": cobol_out,
+                "java_out": java_out,
+                "status": status,
+                "duration_ms": duration_ms,
+            }
+        ],
+        errors=errors,
+    )
+
+
 def run_testing_pipeline(
     request: TestRequest,
     repair_callback: RepairCallback | None = None,
@@ -97,8 +163,13 @@ def run_testing_pipeline(
 ) -> UnifiedResponse:
     """Execute equivalence tests, optional bounded repair, and Semgrep scan."""
     cobol_file, cases_file = _resolve_repo_paths(request.repo_path, request.file_name)
+    inline_cobol = extract_inline_cobol(request)
 
-    if not cobol_file.is_file():
+    if inline_cobol:
+        cobol_source = inline_cobol
+    elif cobol_file.is_file():
+        cobol_source = cobol_file.read_text(encoding="utf-8")
+    else:
         return UnifiedResponse(
             success=False,
             stage="testing",
@@ -117,7 +188,7 @@ def run_testing_pipeline(
             traceability=[],
         )
 
-    if not cases_file.is_file():
+    if not request.java_code.strip():
         return UnifiedResponse(
             success=False,
             stage="testing",
@@ -131,22 +202,36 @@ def run_testing_pipeline(
                 semgrep_findings=[],
                 repair_attempts=0,
             ),
-            errors=[f"Test cases file not found: {cases_file}"],
+            errors=["Java code is empty; cannot execute equivalence tests."],
             warnings=[],
             traceability=[],
         )
 
-    cobol_source = cobol_file.read_text(encoding="utf-8")
-    test_cases = load_test_cases(cases_file)
+    smoke_warnings: list[str] = []
+    use_smoke = False
+    if not cases_file.is_file():
+        if "LOAN-CALCULATOR" in cobol_source.upper() and DEFAULT_CASES_PATH.is_file():
+            cases_file = DEFAULT_CASES_PATH
+        else:
+            use_smoke = True
+            smoke_warnings.append(
+                f"No reference test_cases JSON found for {request.file_name}; "
+                "ran Java compilation & smoke execution check."
+            )
+
+    test_cases = None if use_smoke else load_test_cases(cases_file)
 
     current_java = request.java_code
     repair_attempts = 0
-    suite_result = run_equivalence_suite(
-        cobol_source=cobol_source,
-        java_code=current_java,
-        test_cases=test_cases,
-        cases_path=cases_file,
-    )
+    if use_smoke:
+        suite_result = _run_smoke_test(cobol_source=cobol_source, java_code=current_java)
+    else:
+        suite_result = run_equivalence_suite(
+            cobol_source=cobol_source,
+            java_code=current_java,
+            test_cases=test_cases,
+            cases_path=cases_file,
+        )
 
     while (
         suite_result.failed > 0
@@ -155,15 +240,18 @@ def run_testing_pipeline(
     ):
         repair_attempts += 1
         current_java = repair_callback(current_java, suite_result.errors)
-        suite_result = run_equivalence_suite(
-            cobol_source=cobol_source,
-            java_code=current_java,
-            test_cases=test_cases,
-            cases_path=cases_file,
-        )
+        if use_smoke:
+            suite_result = _run_smoke_test(cobol_source=cobol_source, java_code=current_java)
+        else:
+            suite_result = run_equivalence_suite(
+                cobol_source=cobol_source,
+                java_code=current_java,
+                test_cases=test_cases,
+                cases_path=cases_file,
+            )
 
     scan_result = scan_java_code(current_java)
-    warnings = list(scan_result.warnings)
+    warnings = smoke_warnings + list(scan_result.warnings)
     if scan_result.findings:
         warnings.append(
             f"Semgrep reported {len(scan_result.findings)} finding(s)."

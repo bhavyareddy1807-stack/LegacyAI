@@ -13,18 +13,57 @@ import { Badge } from '../ui/Badge';
 
 const ALLOWED_EXTENSIONS = ['.cob', '.cbl', '.cpy'];
 
-const SAMPLE_COBOL_PLACEHOLDER = `       IDENTIFICATION DIVISION.
-       PROGRAM-ID. PAYROLL-CALC.
+const LOAN_CALCULATOR_SAMPLE = `       IDENTIFICATION DIVISION.
+       PROGRAM-ID. LOAN-CALCULATOR.
+
        DATA DIVISION.
        WORKING-STORAGE SECTION.
-       01 WS-HOURS         PIC 9(3) VALUE 40.
-       01 WS-RATE          PIC 9(4)V99 VALUE 55.00.
-       01 WS-GROSS-PAY     PIC 9(7)V99 VALUE 0.
+       01 WS-CREDIT-SCORE PIC 9(3).
+       01 WS-LOAN-AMOUNT PIC 9(7)V99.
+       01 WS-LOAN-YEARS PIC 9(2).
+       01 WS-INTEREST-RATE PIC 9V99.
+       01 WS-MONTHLY-INTEREST PIC 9(7)V99.
+       01 WS-TOTAL-INTEREST PIC 9(9)V99.
+       01 WS-SURCHARGE PIC 9(5)V99.
+       01 WS-RESULT PIC 9(9)V99.
+       01 WS-ACCOUNT-ID PIC X(10).
+       01 WS-PACKED-AMOUNT PIC S9(7)V99 COMP-3.
+
        PROCEDURE DIVISION.
-       MAIN-LOGIC.
-           COMPUTE WS-GROSS-PAY = WS-HOURS * WS-RATE.
-           DISPLAY "GROSS=" WS-GROSS-PAY.
-           STOP RUN.`;
+       MAIN-PROCESS.
+           ACCEPT WS-CREDIT-SCORE
+           ACCEPT WS-LOAN-AMOUNT
+           ACCEPT WS-LOAN-YEARS
+           PERFORM CALCULATE-INTEREST
+           PERFORM CALCULATE-SURCHARGE
+           DISPLAY WS-RESULT
+           STOP RUN.
+
+       CALCULATE-INTEREST.
+           IF WS-CREDIT-SCORE >= 750
+               MOVE 4.5 TO WS-INTEREST-RATE
+           ELSE
+               IF WS-CREDIT-SCORE >= 650
+                   MOVE 6.0 TO WS-INTEREST-RATE
+               ELSE
+                   MOVE 8.5 TO WS-INTEREST-RATE
+               END-IF
+           END-IF
+           COMPUTE WS-MONTHLY-INTEREST ROUNDED =
+               WS-LOAN-AMOUNT * WS-INTEREST-RATE / 1200
+           COMPUTE WS-TOTAL-INTEREST ROUNDED =
+               WS-MONTHLY-INTEREST * WS-LOAN-YEARS * 12
+           MOVE WS-TOTAL-INTEREST TO WS-RESULT.
+
+       CALCULATE-SURCHARGE.
+           IF WS-LOAN-AMOUNT > 50000
+               COMPUTE WS-SURCHARGE = WS-LOAN-AMOUNT * 0.01
+               ADD WS-SURCHARGE TO WS-RESULT
+           ELSE
+               MOVE 0 TO WS-SURCHARGE
+           END-IF.`;
+
+const SAMPLE_COBOL_PLACEHOLDER = LOAN_CALCULATOR_SAMPLE;
 
 function formatBytes(bytes) {
   if (!bytes) return '0 B';
@@ -47,7 +86,20 @@ export function UploadWorkspace({
 }) {
   const fileInputRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isReadingFiles, setIsReadingFiles] = useState(false);
   const [validationError, setValidationError] = useState('');
+
+  const readFileText = (file) => {
+    if (typeof file.text === 'function') {
+      return file.text();
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
+      reader.readAsText(file);
+    });
+  };
 
   const processFileList = async (fileList) => {
     setValidationError('');
@@ -62,39 +114,39 @@ export function UploadWorkspace({
       return;
     }
 
-    const readPromises = incoming.map(
-      (file) =>
-        new Promise((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () =>
-            resolve({
-              name: file.name,
-              size: file.size,
-              content: typeof reader.result === 'string' ? reader.result : '',
-              status: 'Uploaded',
-            });
-          reader.onerror = () =>
-            resolve({
-              name: file.name,
-              size: file.size,
-              content: '',
-              status: 'Uploaded',
-            });
-          reader.readAsText(file);
+    setIsReadingFiles(true);
+    try {
+      const parsedFiles = await Promise.all(
+        incoming.map(async (file) => {
+          const content = await readFileText(file);
+          return {
+            name: file.name,
+            size: file.size,
+            content,
+            status: 'Uploaded',
+          };
         })
-    );
+      );
 
-    const parsedFiles = await Promise.all(readPromises);
-    const merged = [...uploadedFiles];
-    for (const nextFile of parsedFiles) {
-      const existingIdx = merged.findIndex((f) => f.name === nextFile.name);
-      if (existingIdx >= 0) {
-        merged[existingIdx] = nextFile;
-      } else {
-        merged.push(nextFile);
+      const merged = [...uploadedFiles];
+      for (const nextFile of parsedFiles) {
+        const existingIdx = merged.findIndex((f) => f.name === nextFile.name);
+        if (existingIdx >= 0) {
+          merged[existingIdx] = nextFile;
+        } else {
+          merged.push(nextFile);
+        }
       }
+      onFilesChange(merged);
+
+      if (parsedFiles[0]?.content && !pastedCobolCode.trim()) {
+        onPastedCodeChange(parsedFiles[0].content);
+      }
+    } catch {
+      setValidationError('Unable to read the selected COBOL file. Please try again.');
+    } finally {
+      setIsReadingFiles(false);
     }
-    onFilesChange(merged);
   };
 
   const handleDrop = (e) => {
@@ -182,9 +234,10 @@ export function UploadWorkspace({
             multiple
             accept=".cob,.cbl,.cpy"
             className="hidden"
-            onChange={(e) => {
-              processFileList(e.target.files);
+            onChange={async (e) => {
+              const selected = Array.from(e.target.files || []);
               e.target.value = '';
+              await processFileList(selected);
             }}
           />
           <Button
@@ -257,15 +310,35 @@ export function UploadWorkspace({
           <h2 className="text-sm font-semibold text-[#0F172A]">
             Paste Your COBOL Code
           </h2>
-          {pastedCobolCode && (
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => onPastedCodeChange('')}
-              className="text-xs font-semibold text-[#475569] hover:text-rose-700 cursor-pointer"
+              onClick={() => {
+                setValidationError('');
+                onPastedCodeChange(LOAN_CALCULATOR_SAMPLE);
+                onFilesChange([
+                  {
+                    name: 'loan_calculator.cbl',
+                    size: LOAN_CALCULATOR_SAMPLE.length,
+                    content: LOAN_CALCULATOR_SAMPLE,
+                    status: 'Sample',
+                  },
+                ]);
+              }}
+              className="text-xs font-semibold text-[#2563EB] hover:text-blue-800 cursor-pointer"
             >
-              Clear Code
+              Load Sample (loan_calculator.cbl)
             </button>
-          )}
+            {pastedCobolCode && (
+              <button
+                type="button"
+                onClick={() => onPastedCodeChange('')}
+                className="text-xs font-semibold text-[#475569] hover:text-rose-700 cursor-pointer"
+              >
+                Clear Code
+              </button>
+            )}
+          </div>
         </div>
         <div className="border-2 border-blue-300 focus-within:border-blue-600 bg-slate-50/60 rounded-xl overflow-hidden transition-colors">
           <textarea
@@ -287,7 +360,7 @@ export function UploadWorkspace({
         <Button
           type="button"
           variant="primary"
-          disabled={!hasValidInput || isRunning}
+          disabled={!hasValidInput || isRunning || isReadingFiles}
           onClick={handleStartClick}
           className="px-8 py-3 text-base rounded-xl shadow-md"
         >

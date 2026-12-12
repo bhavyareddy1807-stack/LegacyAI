@@ -10,18 +10,24 @@ from backend.agents.graph import run_full_agent_pipeline
 from backend.agents.migration_node import run_migration
 from backend.agents.repair_node import run_repair
 from backend.agents.reviewer_node import run_review
-from backend.schemas import StageRequest, TraceabilityItem, UnifiedResponse
+from backend.analysis.repo_scanner import resolve_repo_path
+from backend.schemas import (
+    StageRequest,
+    TraceabilityItem,
+    UnifiedResponse,
+    extract_inline_cobol,
+)
 
 router = APIRouter(prefix="/api", tags=["agents"])
 
 
 def _resolve_cobol_source(req: StageRequest) -> tuple[str, str | None]:
     """Return COBOL source from request or repo_path/file_name, or an error string."""
-    cobol_code = (req.cobol_code or "").strip()
-    if cobol_code:
-        return req.cobol_code or "", None
+    inline_cobol = extract_inline_cobol(req)
+    if inline_cobol:
+        return inline_cobol, None
 
-    file_path = os.path.join(req.repo_path, req.file_name)
+    file_path = os.path.join(str(resolve_repo_path(req.repo_path)), req.file_name)
     if not os.path.isfile(file_path):
         return "", f"COBOL source is empty and file was not found: {file_path}"
 
@@ -39,9 +45,10 @@ def _resolve_cobol_source(req: StageRequest) -> tuple[str, str | None]:
 
 def _optional_cobol_source(req: StageRequest) -> str:
     """Return inline cobol_code or read from repo_path/file_name if present."""
-    if (req.cobol_code or "").strip():
-        return req.cobol_code or ""
-    file_path = os.path.join(req.repo_path, req.file_name)
+    inline_cobol = extract_inline_cobol(req)
+    if inline_cobol:
+        return inline_cobol
+    file_path = os.path.join(str(resolve_repo_path(req.repo_path)), req.file_name)
     if os.path.isfile(file_path):
         try:
             with open(file_path, "r", encoding="utf-8", errors="replace") as fh:

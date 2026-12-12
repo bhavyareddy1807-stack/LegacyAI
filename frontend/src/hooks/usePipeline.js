@@ -89,18 +89,48 @@ export function normalizeLineRange(range) {
   return null;
 }
 
-function normalizeRules(rules = []) {
-  return rules.map((rule) => ({
-    ...rule,
-    cobol_lines: normalizeLineRange(rule.cobol_lines) || rule.cobol_lines,
+function normalizeRules(rules) {
+  const list = Array.isArray(rules)
+    ? rules
+    : Array.isArray(rules?.items)
+      ? rules.items
+      : [];
+
+  return list.map((rule, idx) => {
+    const rawLines = rule?.cobol_lines ?? rule?.lines ?? rule?.line;
+    return {
+      ...rule,
+      id: rule?.id || rule?.rule_id || `R${idx + 1}`,
+      paragraph: rule?.paragraph || rule?.cobol_paragraph || 'MAIN',
+      risk: rule?.risk || rule?.severity || 'LOW',
+      description: rule?.description || rule?.summary || rule?.rule_summary || '',
+      cobol_lines: normalizeLineRange(rawLines) || rawLines,
+    };
+  });
+}
+
+function normalizeRisks(risks, riskRadar) {
+  const list = Array.isArray(risks)
+    ? risks
+    : Array.isArray(riskRadar?.findings)
+      ? riskRadar.findings
+      : [];
+
+  return list.map((risk, idx) => ({
+    ...risk,
+    id: risk?.id || risk?.risk_id || `RISK-${idx + 1}`,
+    category: risk?.category || risk?.type || risk?.title || 'Risk',
+    severity: risk?.severity || risk?.risk || 'LOW',
+    line: risk?.line ?? risk?.cobol_line ?? null,
   }));
 }
 
 function normalizeTraceability(entries = []) {
+  if (!Array.isArray(entries)) return [];
   return entries.map((entry) => ({
     ...entry,
-    cobol_lines: normalizeLineRange(entry.cobol_lines) || entry.cobol_lines,
-    java_lines: normalizeLineRange(entry.java_lines) || entry.java_lines,
+    cobol_lines: normalizeLineRange(entry?.cobol_lines) || entry?.cobol_lines,
+    java_lines: normalizeLineRange(entry?.java_lines) || entry?.java_lines,
   }));
 }
 
@@ -149,58 +179,149 @@ export function usePipeline() {
   }, [repoPath, fileName, uploadedFiles, pastedCobolCode]);
 
   const mergeStageResponse = useCallback((stage, response) => {
+    if (!response || typeof response !== 'object') return;
     setPipelineData((prev) => {
       const normalizedTrace =
-        response.traceability && response.traceability.length > 0
+        Array.isArray(response.traceability) && response.traceability.length > 0
           ? normalizeTraceability(response.traceability)
           : prev.traceability;
 
+      const respWarnings = Array.isArray(response.warnings) ? response.warnings : [];
+      const respErrors = Array.isArray(response.errors) ? response.errors : [];
+
       const next = {
         ...prev,
-        warnings: [...prev.warnings, ...(response.warnings || [])],
-        errors: [...prev.errors, ...(response.errors || [])],
+        warnings: [...prev.warnings, ...respWarnings],
+        errors: [...prev.errors, ...respErrors],
         traceability: normalizedTrace,
       };
 
-      const d = response.data || {};
+      const d = response.data && typeof response.data === 'object' ? response.data : {};
       if (stage === 'discovery') {
         next.discovery = d;
       } else if (stage === 'extraction') {
         const extractedCobol = Array.isArray(d.cobol_code)
           ? d.cobol_code.join('\n')
-          : d.cobol_code;
+          : typeof d.cobol_code === 'string'
+            ? d.cobol_code
+            : '';
         next.cobolCode = extractedCobol || prev.cobolCode;
         next.rules = d.rules ? normalizeRules(d.rules) : prev.rules;
-        next.risks = d.risks || prev.risks;
+        if (d.risks || d.risk_radar) {
+          next.risks = normalizeRisks(d.risks, d.risk_radar);
+        }
       } else if (stage === 'migration') {
         next.javaCode = Array.isArray(d.java_code)
           ? d.java_code.join('\n')
-          : d.java_code || prev.javaCode;
+          : typeof d.java_code === 'string' && d.java_code
+            ? d.java_code
+            : prev.javaCode;
       } else if (stage === 'review') {
-        next.findings = d.findings || prev.findings;
+        next.findings = Array.isArray(d.findings) ? d.findings : prev.findings;
       } else if (stage === 'testing') {
-        const results = d.test_results || [];
+        const results = Array.isArray(d.test_results) ? d.test_results : [];
         const total = d.total ?? results.length;
-        const passed = d.passed ?? results.filter((t) => t.status === 'PASS').length;
+        const passed = d.passed ?? results.filter((t) => t?.status === 'PASS').length;
+        const failed = d.failed ?? Math.max(0, total - passed);
+        const didExecute = total > 0;
         next.testResults = results;
         next.passedTests = passed;
         next.totalTests = total;
-        next.testsExecuted = response.success && total > 0;
-        next.cobolExecStatus = response.success ? 'Executed' : 'Execution Failed';
-        next.javaExecStatus = response.success ? 'Executed' : 'Execution Failed';
-        next.comparisonStatus = !response.success
+        next.testsExecuted = didExecute;
+        next.cobolExecStatus =
+          d.cobol_status || (didExecute ? 'Executed' : response.success ? 'Executed' : 'Execution Failed');
+        next.javaExecStatus =
+          d.java_status || (didExecute ? 'Executed' : response.success ? 'Executed' : 'Execution Failed');
+        next.comparisonStatus = !didExecute
           ? 'Not Executed'
-          : total === 0
-            ? 'Pending Validation'
-            : passed === total
-              ? 'PASS'
-              : 'FAIL';
-        next.semgrepSummary = d.semgrep_summary || prev.semgrepSummary;
-        next.repairLogs = d.repair_logs || prev.repairLogs;
+          : failed === 0 && passed === total
+            ? 'PASS'
+            : 'FAIL';
+        next.semgrepSummary =
+          typeof d.semgrep_summary === 'string'
+            ? d.semgrep_summary
+            : Array.isArray(d.semgrep_findings)
+              ? `${d.semgrep_findings.length} Semgrep finding(s)`
+              : prev.semgrepSummary;
+        next.repairLogs = Array.isArray(d.repair_logs) ? d.repair_logs : prev.repairLogs;
       }
       return next;
     });
   }, []);
+
+  const runSelfHealLoop = useCallback(
+    async (basePayload, initialJava, initialTestRes) => {
+      let currentJava = initialJava;
+      let currentRes = initialTestRes;
+      let attempt = 0;
+      const maxAttempts = 2;
+
+      while (
+        !currentRes?.success &&
+        attempt < maxAttempts &&
+        currentJava &&
+        currentJava.trim().length > 0
+      ) {
+        const testErrText = Array.isArray(currentRes?.errors)
+          ? currentRes.errors.join('\n')
+          : '';
+        const repairRes = await runStage(
+          'repair',
+          {
+            ...basePayload,
+            java_code: currentJava,
+            test_errors: testErrText,
+            attempt_count: attempt,
+          },
+          false
+        );
+
+        const repairedJava = Array.isArray(repairRes?.data?.java_code)
+          ? repairRes.data.java_code.join('\n')
+          : typeof repairRes?.data?.java_code === 'string'
+            ? repairRes.data.java_code
+            : '';
+
+        if (!repairRes?.success || !repairedJava.trim()) {
+          break;
+        }
+
+        attempt += 1;
+        currentJava = repairedJava;
+        const note = repairRes?.data?.repair_note || `Auto-repair attempt ${attempt}`;
+        setPipelineData((prev) => ({
+          ...prev,
+          javaCode: currentJava,
+          repairLogs: [...prev.repairLogs, `Attempt ${attempt}: ${note}`],
+        }));
+
+        currentRes = await runStage(
+          'testing',
+          { ...basePayload, java_code: currentJava },
+          false
+        );
+      }
+
+      return currentRes;
+    },
+    []
+  );
+
+  // Step 6: Testing (Validating program outputs) with bounded self-heal
+  const runTestingWithHeal = useCallback(
+    async (basePayload, javaCode) => {
+      const firstRes = await runStage(
+        'testing',
+        javaCode ? { ...basePayload, java_code: javaCode } : basePayload,
+        false
+      );
+      if (firstRes?.success || !javaCode) {
+        return firstRes;
+      }
+      return runSelfHealLoop(basePayload, javaCode, firstRes);
+    },
+    [runSelfHealLoop]
+  );
 
   const runPipeline = useCallback(async () => {
     const payload = buildPayload();
@@ -265,10 +386,15 @@ export function usePipeline() {
     }
     setProcessingStatuses((prev) => ({ ...prev, generate_java: 'completed', prepare_tests: 'running' }));
 
+    const generatedJava = Array.isArray(migrationRes?.data?.java_code)
+      ? migrationRes.data.java_code.join('\n')
+      : migrationRes?.data?.java_code || '';
+    const stagePayload = generatedJava ? { ...payload, java_code: generatedJava } : payload;
+
     // Step 5: Review / Preparing test cases
     setActiveStage('review');
     setStageStatuses((prev) => ({ ...prev, review: 'running' }));
-    const reviewRes = await runStage('review', payload, false);
+    const reviewRes = await runStage('review', stagePayload, false);
     const reviewStatus = resolveStageStatus(reviewRes);
     setStageStatuses((prev) => ({ ...prev, review: reviewStatus }));
     mergeStageResponse('review', reviewRes);
@@ -284,7 +410,7 @@ export function usePipeline() {
     // Step 6: Testing (Validating program outputs)
     setActiveStage('testing');
     setStageStatuses((prev) => ({ ...prev, testing: 'running' }));
-    const testingRes = await runStage('testing', payload, false);
+    const testingRes = await runTestingWithHeal(payload, generatedJava);
     const testingStatus = resolveStageStatus(testingRes);
     setStageStatuses((prev) => ({ ...prev, testing: testingStatus }));
     mergeStageResponse('testing', testingRes);
@@ -297,19 +423,36 @@ export function usePipeline() {
     setIsRunning(false);
     // Automatically navigate to Code Comparison once Java generation completes
     setCurrentView('comparison');
-  }, [buildPayload, mergeStageResponse]);
+  }, [buildPayload, mergeStageResponse, runTestingWithHeal]);
 
   const runEquivalenceTests = useCallback(async () => {
     const payload = buildPayload();
     setIsTesting(true);
     setStageStatuses((prev) => ({ ...prev, testing: 'running' }));
-    const testingRes = await runStage('testing', payload, false);
+    const testingRes = await runTestingWithHeal(payload, pipelineData.javaCode);
     const testingStatus = resolveStageStatus(testingRes);
     setStageStatuses((prev) => ({ ...prev, testing: testingStatus }));
     mergeStageResponse('testing', testingRes);
     setIsTesting(false);
     return testingRes;
-  }, [buildPayload, mergeStageResponse]);
+  }, [buildPayload, mergeStageResponse, pipelineData.javaCode, runTestingWithHeal]);
+
+  const runRepairAndRetest = useCallback(async () => {
+    const payload = buildPayload();
+    if (!pipelineData.javaCode) return null;
+    setIsTesting(true);
+    setStageStatuses((prev) => ({ ...prev, testing: 'running' }));
+    const initialErrs = {
+      success: false,
+      errors: pipelineData.errors,
+    };
+    const testingRes = await runSelfHealLoop(payload, pipelineData.javaCode, initialErrs);
+    const testingStatus = resolveStageStatus(testingRes);
+    setStageStatuses((prev) => ({ ...prev, testing: testingStatus }));
+    mergeStageResponse('testing', testingRes);
+    setIsTesting(false);
+    return testingRes;
+  }, [buildPayload, mergeStageResponse, pipelineData.errors, pipelineData.javaCode, runSelfHealLoop]);
 
   return {
     repoPath,
@@ -334,6 +477,7 @@ export function usePipeline() {
     clearTrace,
     runPipeline,
     runEquivalenceTests,
+    runRepairAndRetest,
   };
 }
 
