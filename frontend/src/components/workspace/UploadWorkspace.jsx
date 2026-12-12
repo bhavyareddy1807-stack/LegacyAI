@@ -9,10 +9,18 @@ import {
   RefreshCw,
   GitBranch,
   Loader2,
+  Maximize2,
+  Minimize2,
+  AlignLeft,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
-import { fetchGithubRepoLegacyFiles, fetchGithubRawFile } from '../../api/client';
+import {
+  fetchGithubRepoLegacyFiles,
+  fetchGithubRawFile,
+  getSampleGithubRepoResult,
+} from '../../api/client';
 
 const ALLOWED_EXTENSIONS = ['.cob', '.cbl', '.cpy', '.for', '.f90'];
 
@@ -45,8 +53,9 @@ export function UploadWorkspace({
   onFilesChange = () => {},
   pastedCobolCode = '',
   onPastedCodeChange = () => {},
-  targetLanguage = 'Java (Spring Boot)',
+  targetLanguage = 'Java',
   onTargetLanguageChange = () => {},
+  onResetWorkspace = () => {},
   onStartMigration = () => {},
   isRunning = false,
 }) {
@@ -57,6 +66,7 @@ export function UploadWorkspace({
   const [isFetchingRepo, setIsFetchingRepo] = useState(false);
   const [repoContext, setRepoContext] = useState(null);
   const [activeRepoPath, setActiveRepoPath] = useState('');
+  const [isFullscreenEditor, setIsFullscreenEditor] = useState(false);
 
   const processFileList = async (fileList) => {
     setValidationError('');
@@ -176,7 +186,10 @@ export function UploadWorkspace({
   const handleTrySampleRepo = () => {
     const sampleUrl = 'https://github.com/legacy-ai/cobol-loan-samples';
     setGithubUrl(sampleUrl);
-    handleFetchGithubRepo(sampleUrl);
+    setValidationError('');
+    const result = getSampleGithubRepoResult();
+    setRepoContext(result);
+    applyFetchedRepoFile(result.activeFile, result.branch);
   };
 
   const hasValidInput = uploadedFiles.length > 0 || pastedCobolCode.trim().length > 0;
@@ -192,8 +205,28 @@ export function UploadWorkspace({
     onStartMigration();
   };
 
+  const handleFormatCobol = () => {
+    if (!pastedCobolCode.trim()) return;
+    const formatted = pastedCobolCode
+      .split('\n')
+      .map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return '';
+        if (trimmed.startsWith('*')) return `      ${trimmed}`;
+        if (/^(IDENTIFICATION|ENVIRONMENT|DATA|PROCEDURE|WORKING-STORAGE|PROGRAM-ID)/i.test(trimmed)) {
+          return `       ${trimmed}`;
+        }
+        if (/^[A-Z0-9-]+\.$/.test(trimmed)) {
+          return `       ${trimmed}`;
+        }
+        return `           ${trimmed}`;
+      })
+      .join('\n');
+    onPastedCodeChange(formatted);
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 max-w-5xl mx-auto">
       {/* Page Hero */}
       <div className="text-center max-w-3xl mx-auto pt-1">
         <h1 className="text-3xl font-bold tracking-tight text-[#0F172A]">
@@ -385,7 +418,27 @@ export function UploadWorkspace({
             <div className="flex flex-wrap gap-2">
               {repoContext.files.map((fileItem) => {
                 const isSelected = activeRepoPath === fileItem.path;
-                return (
+                const handleFormatCobol = () => {
+    if (!pastedCobolCode.trim()) return;
+    const formatted = pastedCobolCode
+      .split('\n')
+      .map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return '';
+        if (trimmed.startsWith('*')) return `      ${trimmed}`;
+        if (/^(IDENTIFICATION|ENVIRONMENT|DATA|PROCEDURE|WORKING-STORAGE|PROGRAM-ID)/i.test(trimmed)) {
+          return `       ${trimmed}`;
+        }
+        if (/^[A-Z0-9-]+\.$/.test(trimmed)) {
+          return `       ${trimmed}`;
+        }
+        return `           ${trimmed}`;
+      })
+      .join('\n');
+    onPastedCodeChange(formatted);
+  };
+
+  return (
                   <button
                     key={fileItem.path}
                     type="button"
@@ -406,24 +459,73 @@ export function UploadWorkspace({
       </section>
 
       {/* Section B: Paste Your COBOL Code */}
-      <section className="rounded-2xl border border-[#DBEAFE] bg-white p-6 shadow-sm shadow-blue-900/5">
-        <div className="flex items-center justify-between mb-3">
+      <section
+        className={`rounded-2xl border border-[#DBEAFE] bg-white p-6 shadow-sm shadow-blue-900/5 ${
+          isFullscreenEditor ? 'fixed inset-4 z-50 flex flex-col' : ''
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h2 className="text-sm font-semibold text-[#0F172A]">
             Paste Your COBOL Code
           </h2>
-          {pastedCobolCode && (
+          <div className="flex items-center gap-2">
+            {pastedCobolCode && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleFormatCobol}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#DBEAFE] bg-[#F0F6FF] px-2.5 py-1 text-xs font-semibold text-[#2563EB] hover:bg-blue-100 cursor-pointer"
+                >
+                  <AlignLeft className="w-3.5 h-3.5" />
+                  Format
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPastedCodeChange('')}
+                  className="rounded-lg border border-[#DBEAFE] bg-white px-2.5 py-1 text-xs font-semibold text-[#475569] hover:text-rose-700 cursor-pointer"
+                >
+                  Clear
+                </button>
+              </>
+            )}
             <button
               type="button"
-              onClick={() => onPastedCodeChange('')}
-              className="text-xs font-semibold text-[#475569] hover:text-rose-700 cursor-pointer"
+              onClick={() => setIsFullscreenEditor((prev) => !prev)}
+              aria-label={isFullscreenEditor ? 'Exit Fullscreen' : 'Fullscreen Editor'}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#DBEAFE] bg-white px-2.5 py-1 text-xs font-semibold text-[#475569] hover:text-[#0F172A] cursor-pointer"
             >
-              Clear Code
+              {isFullscreenEditor ? (
+                <>
+                  <Minimize2 className="w-3.5 h-3.5" />
+                  Exit Fullscreen
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  Full Screen
+                </>
+              )}
             </button>
-          )}
+          </div>
         </div>
-        <div className="border-2 border-blue-300 focus-within:border-blue-600 bg-slate-50/60 rounded-xl overflow-hidden transition-colors">
+        <div
+          className={`border-2 border-blue-300 focus-within:border-blue-600 bg-slate-50/60 rounded-xl overflow-hidden transition-colors flex ${
+            isFullscreenEditor ? 'flex-1' : ''
+          }`}
+        >
+          <div
+            aria-hidden="true"
+            className="select-none border-r border-[#DBEAFE] bg-[#F0F6FF]/80 px-2.5 py-4 text-right font-mono text-xs leading-6 text-[#64748B] min-w-[2.75rem]"
+          >
+            {Array.from(
+              { length: Math.max(11, (pastedCobolCode || SAMPLE_COBOL_PLACEHOLDER).split('\n').length) },
+              (_, idx) => (
+                <div key={idx}>{idx + 1}</div>
+              )
+            )}
+          </div>
           <textarea
-            rows={11}
+            rows={isFullscreenEditor ? 24 : 11}
             value={pastedCobolCode}
             onChange={(e) => {
               setValidationError('');
@@ -431,12 +533,12 @@ export function UploadWorkspace({
             }}
             placeholder={SAMPLE_COBOL_PLACEHOLDER}
             aria-label="Paste Your COBOL Code"
-            className="w-full bg-transparent p-4 font-mono text-xs leading-6 text-[#0F172A] placeholder-slate-400 focus:outline-none"
+            className="w-full bg-transparent p-4 font-mono text-xs leading-6 text-[#0F172A] placeholder-slate-400 focus:outline-none resize-y"
           />
         </div>
       </section>
 
-      {/* Section C: Target Language & Start Migration Button */}
+      {/* Section C: Target Language, Reset & Start Migration Actions */}
       <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
         <label className="inline-flex items-center gap-2 rounded-xl border border-[#DBEAFE] bg-white px-3.5 py-2.5 text-xs font-medium text-[#475569] shadow-sm">
           <span>Target Language</span>
@@ -446,10 +548,26 @@ export function UploadWorkspace({
             onChange={(e) => onTargetLanguageChange(e.target.value)}
             className="bg-transparent font-semibold text-[#0F172A] focus:outline-none"
           >
-            <option value="Java (Spring Boot)">Java (Spring Boot)</option>
+            <option value="Java">Java</option>
             <option value="Go">Go</option>
           </select>
         </label>
+
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={isRunning}
+          onClick={() => {
+            setValidationError('');
+            setRepoContext(null);
+            setGithubUrl('');
+            onResetWorkspace();
+          }}
+          className="py-3 text-sm rounded-xl"
+        >
+          <RotateCcw className="w-4 h-4" />
+          <span>Reset Workspace</span>
+        </Button>
 
         <Button
           type="button"

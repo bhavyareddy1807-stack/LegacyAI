@@ -333,6 +333,8 @@ export const MOCK_RESPONSES = {
           input: '760, 40000.00, 10',
           cobol_out: 'PAYMENT=483.33',
           java_out: 'PAYMENT=483.33',
+          cobol_time_ms: 42.5,
+          java_time_ms: 8.2,
           status: 'PASS',
         },
         {
@@ -341,6 +343,8 @@ export const MOCK_RESPONSES = {
           input: '750, 50000.00, 15',
           cobol_out: 'PAYMENT=465.28',
           java_out: 'PAYMENT=465.28',
+          cobol_time_ms: 39.8,
+          java_time_ms: 7.4,
           status: 'PASS',
         },
         {
@@ -349,6 +353,8 @@ export const MOCK_RESPONSES = {
           input: '680, 30000.00, 10',
           cobol_out: 'PAYMENT=400.00',
           java_out: 'PAYMENT=400.00',
+          cobol_time_ms: 41.0,
+          java_time_ms: 7.9,
           status: 'PASS',
         },
         {
@@ -357,6 +363,8 @@ export const MOCK_RESPONSES = {
           input: '720, 75000.00, 20',
           cobol_out: 'PAYMENT=690.05',
           java_out: 'PAYMENT=690.05',
+          cobol_time_ms: 44.2,
+          java_time_ms: 8.6,
           status: 'PASS',
         },
       ],

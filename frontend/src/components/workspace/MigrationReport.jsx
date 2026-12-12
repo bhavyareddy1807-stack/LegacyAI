@@ -68,6 +68,8 @@ export function MigrationReport({
   cobolFileName = 'program.cbl',
   javaFileName = 'MigratedProgram.java',
   javaCode = '',
+  rules = [],
+  unsupportedConstructs = [],
   testResults = [],
   testsExecuted = false,
   errors = [],
@@ -82,6 +84,8 @@ export function MigrationReport({
       cobolFileName,
       javaFileName,
       javaCode,
+      rules,
+      unsupportedConstructs,
       testResults,
       testsExecuted,
       errors,
@@ -102,7 +106,18 @@ export function MigrationReport({
   const activeErrors = activeRun.errors || [];
   const activeWarnings = activeRun.warnings || [];
   const activeFindings = activeRun.findings || [];
+  const activeRules = activeRun.rules || [];
+  const activeUnsupported = activeRun.unsupportedConstructs || [];
   const activeTests = activeRun.testResults || [];
+  const timedTests = activeTests.filter(
+    (t) => typeof t.cobol_time_ms === 'number' && typeof t.java_time_ms === 'number'
+  );
+  const avgCobolMs = timedTests.length
+    ? (timedTests.reduce((s, t) => s + t.cobol_time_ms, 0) / timedTests.length).toFixed(1)
+    : null;
+  const avgJavaMs = timedTests.length
+    ? (timedTests.reduce((s, t) => s + t.java_time_ms, 0) / timedTests.length).toFixed(1)
+    : null;
 
   const overallMigrationStatus =
     activeErrors.length > 0
@@ -194,9 +209,14 @@ export function MigrationReport({
     y += 18;
     doc.setFontSize(9.5);
 
-    if (activeWarnings.length === 0 && activeFindings.length === 0) {
-      doc.text('No warnings or code review differences detected.', 48, y);
+    if (activeWarnings.length === 0 && activeFindings.length === 0 && activeUnsupported.length === 0) {
+      doc.text('No warnings, unsupported constructs, or code review differences detected.', 48, y);
     } else {
+      activeUnsupported.forEach((u) => {
+        const lines = doc.splitTextToSize(`[UNSUPPORTED L${u.line}] ${u.construct}: ${u.statement} — ${u.reason}`, pageWidth - 88);
+        doc.text(lines, 48, y);
+        y += lines.length * 13 + 4;
+      });
       activeWarnings.forEach((w) => {
         const lines = doc.splitTextToSize(`[WARNING] ${w}`, pageWidth - 88);
         doc.text(lines, 48, y);
@@ -263,7 +283,7 @@ export function MigrationReport({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 max-w-6xl mx-auto">
       <div>
         <h1 className="text-2xl font-bold text-[#0F172A]">Final Migration Report</h1>
         <p className="mt-1 text-sm text-[#475569]">
@@ -400,13 +420,45 @@ export function MigrationReport({
             </div>
           </div>
 
-          {/* Functional Equivalence & Detected Differences */}
+          {/* Functional Equivalence & Extracted Rules Summary */}
           <div className="rounded-xl border border-[#DBEAFE] bg-[#F0F6FF]/40 p-4 space-y-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-[#0F172A]">
               <FileText className="w-4 h-4 text-[#2563EB]" />
-              <span>Functional Equivalence &amp; Differences Detected</span>
+              <span>Functional Equivalence, Business Rules &amp; Execution Timing</span>
             </div>
             <p className="text-xs text-[#475569] leading-relaxed">{equivalenceSummary}</p>
+            {avgCobolMs && avgJavaMs && (
+              <p className="text-xs text-[#0F172A]">
+                <span className="font-semibold">Measured Execution Timing:</span> COBOL avg {avgCobolMs} ms vs Java avg {avgJavaMs} ms.
+              </p>
+            )}
+            {activeRules.length > 0 && (
+              <div className="pt-1">
+                <span className="text-xs font-semibold text-[#0F172A]">Extracted Business Rules ({activeRules.length}):</span>
+                <ul className="list-disc pl-5 text-xs text-[#475569] space-y-0.5 mt-1">
+                  {activeRules.map((r) => (
+                    <li key={r.id}>
+                      <span className="font-semibold text-[#0F172A]">{r.id} ({r.paragraph}):</span> {r.description}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {activeUnsupported.length > 0 && (
+              <div className="pt-2">
+                <span className="text-xs font-semibold text-[#0F172A]">
+                  Unsupported COBOL Constructs ({activeUnsupported.length}):
+                </span>
+                <ul className="list-disc pl-5 text-xs text-amber-800 space-y-1 mt-1">
+                  {activeUnsupported.map((u) => (
+                    <li key={u.id}>
+                      <span className="font-semibold">Line {u.line} ({u.construct}):</span>{' '}
+                      <code className="font-mono">{u.statement}</code> — {u.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {(activeWarnings.length > 0 || activeFindings.length > 0) && (
               <ul className="list-disc pl-5 text-xs text-[#0F172A] space-y-1 pt-1">
                 {activeWarnings.map((w, idx) => (

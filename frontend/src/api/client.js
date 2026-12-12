@@ -106,6 +106,12 @@ export async function runStage(stage, payload = {}, useMock = false) {
     if (Array.isArray(payload.files) && payload.files.length > 0) {
       requestBody.files = payload.files;
     }
+    if (Array.isArray(payload.test_cases) && payload.test_cases.length > 0) {
+      requestBody.test_cases = payload.test_cases;
+    }
+    if (payload.target_language) {
+      requestBody.target_language = payload.target_language;
+    }
 
     const response = await apiClient.post(endpoint, requestBody);
     return validateUnifiedResponse(response.data, stage);
@@ -171,9 +177,13 @@ export async function fetchGithubRawFile(owner, repo, branch, filePath) {
   return typeof response.data === 'string' ? response.data : String(response.data ?? '');
 }
 
+export function getSampleGithubRepoResult() {
+  return buildFallbackGithubRepoResult('legacy-ai', 'cobol-loan-samples');
+}
+
 /**
  * Fetches legacy source files (.cob, .cbl, .cpy, .for, .f90) from a public GitHub repo
- * via the GitHub REST API (main -> master fallback), with automatic sample fallback if rate-limited/unreachable.
+ * via the GitHub REST API (main -> master fallback). Throws a clear error if unreachable or empty.
  */
 export async function fetchGithubRepoLegacyFiles(repoUrl) {
   const parsed = parseGithubRepoUrl(repoUrl);
@@ -183,6 +193,7 @@ export async function fetchGithubRepoLegacyFiles(repoUrl) {
 
   const { owner, repo } = parsed;
   const branches = ['main', 'master'];
+  let lastError = null;
 
   for (const branch of branches) {
     try {
@@ -217,12 +228,21 @@ export async function fetchGithubRepoLegacyFiles(repoUrl) {
         files: matchingFiles,
         activeFile: { ...firstFile, content },
       };
-    } catch {
-      // Try next branch or fall back cleanly below
+    } catch (err) {
+      lastError = err;
     }
   }
 
-  return buildFallbackGithubRepoResult(owner, repo);
+  const status = lastError?.response?.status;
+  if (status === 403) {
+    throw new Error('GitHub API rate limit exceeded. Please try again later or use "Try Sample GitHub Repo".');
+  }
+  if (status === 404) {
+    throw new Error(`Repository "${owner}/${repo}" was not found or is private.`);
+  }
+  throw new Error(
+    `Could not fetch legacy files (.cob, .cbl, .cpy, .for, .f90) from ${owner}/${repo}. Verify the repository URL or use "Try Sample GitHub Repo".`
+  );
 }
 
 export default apiClient;

@@ -1,15 +1,16 @@
 import { useState, useCallback } from 'react';
 import { runStage } from '../api/client';
+import { detectUnsupportedCobolConstructs } from '../utils/cobolAnalysis';
 
 export const STAGE_ORDER = ['discovery', 'extraction', 'migration', 'review', 'testing'];
 
 export const PROCESSING_STEPS = [
-  { id: 'read_source', label: 'Reading COBOL source.', stage: 'discovery' },
-  { id: 'analyze_structure', label: 'Analyzing program structure.', stage: 'discovery' },
-  { id: 'extract_logic', label: 'Extracting business logic.', stage: 'extraction' },
-  { id: 'generate_java', label: 'Generating Java code.', stage: 'migration' },
-  { id: 'prepare_tests', label: 'Preparing test cases.', stage: 'review' },
-  { id: 'validate_outputs', label: 'Validating program outputs.', stage: 'testing' },
+  { id: 'read_source', label: 'Read Source', description: 'Reading and validating COBOL input source.', stage: 'discovery' },
+  { id: 'analyze_structure', label: 'Analyze Structure', description: 'Parsing divisions, paragraphs, and copybook dependencies.', stage: 'discovery' },
+  { id: 'extract_logic', label: 'Extract Logic', description: 'Extracting business rules and detecting unsupported syntax.', stage: 'extraction' },
+  { id: 'generate_java', label: 'Generate Java', description: 'Synthesizing Java classes while preserving decimal precision.', stage: 'migration' },
+  { id: 'prepare_tests', label: 'Prepare Tests', description: 'Running static code review and preparing equivalence cases.', stage: 'review' },
+  { id: 'validate_outputs', label: 'Validate Outputs', description: 'Executing COBOL and Java to compare behavioural parity.', stage: 'testing' },
 ];
 
 const INITIAL_PROCESSING_STATUSES = {
@@ -45,6 +46,7 @@ const INITIAL_PIPELINE_DATA = {
   comparisonStatus: 'Pending Validation',
   semgrepSummary: '',
   repairLogs: [],
+  unsupportedConstructs: [],
   traceability: [],
   warnings: [],
   errors: [],
@@ -124,11 +126,23 @@ export function usePipeline() {
   const [isTesting, setIsTesting] = useState(false);
   const [stageStatuses, setStageStatuses] = useState(INITIAL_STAGE_STATUSES);
   const [processingStatuses, setProcessingStatuses] = useState(INITIAL_PROCESSING_STATUSES);
+  const [stepDurations, setStepDurations] = useState({});
   const [activeStage, setActiveStage] = useState('discovery');
   const [pipelineData, setPipelineData] = useState(INITIAL_PIPELINE_DATA);
   const [activeTrace, setActiveTrace] = useState(INITIAL_TRACE);
 
   const clearTrace = useCallback(() => {
+    setActiveTrace(INITIAL_TRACE);
+  }, []);
+
+  const resetWorkspace = useCallback(() => {
+    setUploadedFiles([]);
+    setPastedCobolCode('');
+    setFileName('');
+    setStageStatuses(INITIAL_STAGE_STATUSES);
+    setProcessingStatuses(INITIAL_PROCESSING_STATUSES);
+    setStepDurations({});
+    setPipelineData(INITIAL_PIPELINE_DATA);
     setActiveTrace(INITIAL_TRACE);
   }, []);
 
@@ -209,6 +223,7 @@ export function usePipeline() {
     setIsRunning(true);
     setCurrentView('processing');
     setStageStatuses(INITIAL_STAGE_STATUSES);
+    setStepDurations({});
     setProcessingStatuses({
       ...INITIAL_PROCESSING_STATUSES,
       read_source: 'running',
@@ -219,23 +234,47 @@ export function usePipeline() {
     });
     setActiveTrace(INITIAL_TRACE);
 
-    // Step 1 & 2: Discovery (Reading COBOL source + Analyzing program structure)
+    const recordDuration = (stepId, startMs) => {
+      const elapsed = Math.max(1, Math.round(performance.now() - startMs));
+      setStepDurations((prev) => ({ ...prev, [stepId]: elapsed }));
+    };
+
+    // Step 1 & 2: Discovery (Read Source + Analyze Structure)
+    const tDiscovery = performance.now();
     setActiveStage('discovery');
     setStageStatuses((prev) => ({ ...prev, discovery: 'running' }));
     setProcessingStatuses((prev) => ({ ...prev, read_source: 'completed', analyze_structure: 'running' }));
+    recordDuration('read_source', tDiscovery);
     const discoveryRes = await runStage('discovery', payload, false);
     const discoveryStatus = resolveStageStatus(discoveryRes);
     setStageStatuses((prev) => ({ ...prev, discovery: discoveryStatus }));
     mergeStageResponse('discovery', discoveryRes);
 
+    const detectedUnsupported = detectUnsupportedCobolConstructs(initialCobol);
+    if (detectedUnsupported.length > 0) {
+      setPipelineData((prev) => ({
+        ...prev,
+        unsupportedConstructs: detectedUnsupported,
+        warnings: [
+          ...prev.warnings,
+          ...detectedUnsupported.map(
+            (item) => `Line ${item.line} (${item.construct}): ${item.reason}`
+          ),
+        ],
+      }));
+    }
+
     if (!discoveryRes.success || discoveryStatus === 'failed') {
+      recordDuration('analyze_structure', tDiscovery);
       setProcessingStatuses((prev) => ({ ...prev, analyze_structure: 'failed' }));
       setIsRunning(false);
       return;
     }
+    recordDuration('analyze_structure', tDiscovery);
     setProcessingStatuses((prev) => ({ ...prev, analyze_structure: 'completed', extract_logic: 'running' }));
 
-    // Step 3: Extraction (Extracting business logic)
+    // Step 3: Extraction (Extract Logic)
+    const tExtraction = performance.now();
     setActiveStage('extraction');
     setStageStatuses((prev) => ({ ...prev, extraction: 'running' }));
     const extractionRes = await runStage('extraction', payload, false);
@@ -244,13 +283,16 @@ export function usePipeline() {
     mergeStageResponse('extraction', extractionRes);
 
     if (!extractionRes.success || extractionStatus === 'failed') {
+      recordDuration('extract_logic', tExtraction);
       setProcessingStatuses((prev) => ({ ...prev, extract_logic: 'failed' }));
       setIsRunning(false);
       return;
     }
+    recordDuration('extract_logic', tExtraction);
     setProcessingStatuses((prev) => ({ ...prev, extract_logic: 'completed', generate_java: 'running' }));
 
-    // Step 4: Migration (Generating Java code)
+    // Step 4: Migration (Generate Java)
+    const tMigration = performance.now();
     setActiveStage('migration');
     setStageStatuses((prev) => ({ ...prev, migration: 'running' }));
     const migrationRes = await runStage('migration', payload, false);
@@ -259,13 +301,16 @@ export function usePipeline() {
     mergeStageResponse('migration', migrationRes);
 
     if (!migrationRes.success || migrationStatus === 'failed') {
+      recordDuration('generate_java', tMigration);
       setProcessingStatuses((prev) => ({ ...prev, generate_java: 'failed' }));
       setIsRunning(false);
       return;
     }
+    recordDuration('generate_java', tMigration);
     setProcessingStatuses((prev) => ({ ...prev, generate_java: 'completed', prepare_tests: 'running' }));
 
-    // Step 5: Review / Preparing test cases
+    // Step 5: Review / Prepare Tests
+    const tReview = performance.now();
     setActiveStage('review');
     setStageStatuses((prev) => ({ ...prev, review: 'running' }));
     const reviewRes = await runStage('review', payload, false);
@@ -274,20 +319,23 @@ export function usePipeline() {
     mergeStageResponse('review', reviewRes);
 
     if (!reviewRes.success || reviewStatus === 'failed') {
+      recordDuration('prepare_tests', tReview);
       setProcessingStatuses((prev) => ({ ...prev, prepare_tests: 'failed' }));
       setIsRunning(false);
-      setCurrentView('comparison');
       return;
     }
+    recordDuration('prepare_tests', tReview);
     setProcessingStatuses((prev) => ({ ...prev, prepare_tests: 'completed', validate_outputs: 'running' }));
 
-    // Step 6: Testing (Validating program outputs)
+    // Step 6: Testing (Validate Outputs)
+    const tTesting = performance.now();
     setActiveStage('testing');
     setStageStatuses((prev) => ({ ...prev, testing: 'running' }));
     const testingRes = await runStage('testing', payload, false);
     const testingStatus = resolveStageStatus(testingRes);
     setStageStatuses((prev) => ({ ...prev, testing: testingStatus }));
     mergeStageResponse('testing', testingRes);
+    recordDuration('validate_outputs', tTesting);
 
     setProcessingStatuses((prev) => ({
       ...prev,
@@ -295,21 +343,27 @@ export function usePipeline() {
     }));
 
     setIsRunning(false);
-    // Automatically navigate to Code Comparison once Java generation completes
-    setCurrentView('comparison');
   }, [buildPayload, mergeStageResponse]);
 
-  const runEquivalenceTests = useCallback(async () => {
-    const payload = buildPayload();
-    setIsTesting(true);
-    setStageStatuses((prev) => ({ ...prev, testing: 'running' }));
-    const testingRes = await runStage('testing', payload, false);
-    const testingStatus = resolveStageStatus(testingRes);
-    setStageStatuses((prev) => ({ ...prev, testing: testingStatus }));
-    mergeStageResponse('testing', testingRes);
-    setIsTesting(false);
-    return testingRes;
-  }, [buildPayload, mergeStageResponse]);
+  const runEquivalenceTests = useCallback(
+    async (customTestCases = []) => {
+      const payload = {
+        ...buildPayload(),
+        ...(Array.isArray(customTestCases) && customTestCases.length > 0
+          ? { test_cases: customTestCases }
+          : {}),
+      };
+      setIsTesting(true);
+      setStageStatuses((prev) => ({ ...prev, testing: 'running' }));
+      const testingRes = await runStage('testing', payload, false);
+      const testingStatus = resolveStageStatus(testingRes);
+      setStageStatuses((prev) => ({ ...prev, testing: testingStatus }));
+      mergeStageResponse('testing', testingRes);
+      setIsTesting(false);
+      return testingRes;
+    },
+    [buildPayload, mergeStageResponse]
+  );
 
   return {
     repoPath,
@@ -326,12 +380,14 @@ export function usePipeline() {
     isTesting,
     stageStatuses,
     processingStatuses,
+    stepDurations,
     activeStage,
     setActiveStage,
     pipelineData,
     activeTrace,
     setActiveTrace,
     clearTrace,
+    resetWorkspace,
     runPipeline,
     runEquivalenceTests,
   };
