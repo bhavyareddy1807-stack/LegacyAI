@@ -256,15 +256,34 @@ export function usePipeline() {
       let attempt = 0;
       const maxAttempts = 2;
 
+      const hasTestFailure = (res) =>
+        !res?.success ||
+        (typeof res?.data?.failed === 'number' && res.data.failed > 0);
+
+      const collectErrorText = (res) => {
+        const parts = [];
+        if (Array.isArray(res?.errors) && res.errors.length > 0) {
+          parts.push(...res.errors.map(String));
+        }
+        const results = Array.isArray(res?.data?.test_results) ? res.data.test_results : [];
+        const failedCases = results.filter((t) => t?.status && t.status !== 'PASS');
+        if (failedCases.length > 0) {
+          for (const tc of failedCases) {
+            parts.push(
+              `${tc.case_id || 'TEST'} ${tc.status}: expected=${JSON.stringify(tc.cobol_out ?? '')} actual=${JSON.stringify(tc.java_out ?? '')}`
+            );
+          }
+        }
+        return parts.join('\n');
+      };
+
       while (
-        !currentRes?.success &&
+        hasTestFailure(currentRes) &&
         attempt < maxAttempts &&
         currentJava &&
         currentJava.trim().length > 0
       ) {
-        const testErrText = Array.isArray(currentRes?.errors)
-          ? currentRes.errors.join('\n')
-          : '';
+        const testErrText = collectErrorText(currentRes);
         const repairRes = await runStage(
           'repair',
           {
@@ -315,7 +334,10 @@ export function usePipeline() {
         javaCode ? { ...basePayload, java_code: javaCode } : basePayload,
         false
       );
-      if (firstRes?.success || !javaCode) {
+      const hasFailures =
+        !firstRes?.success ||
+        (typeof firstRes?.data?.failed === 'number' && firstRes.data.failed > 0);
+      if (!hasFailures || !javaCode) {
         return firstRes;
       }
       return runSelfHealLoop(basePayload, javaCode, firstRes);
@@ -417,7 +439,7 @@ export function usePipeline() {
 
     setProcessingStatuses((prev) => ({
       ...prev,
-      validate_outputs: !testingRes.success || testingStatus === 'failed' ? 'failed' : 'completed',
+      validate_outputs: !testingRes?.success || testingStatus === 'failed' ? 'failed' : 'completed',
     }));
 
     setIsRunning(false);

@@ -6,6 +6,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from backend.agents.java_sanitizer import sanitize_java_code
 from backend.agents.llm_client import (
     OllamaClient,
     clean_code_output,
@@ -271,6 +272,7 @@ def run_migration(
             stage_payload = cached.get("migration") if isinstance(cached.get("migration"), dict) else cached
             if isinstance(stage_payload.get("data"), dict):
                 clean_java = clean_code_output(str(stage_payload["data"].get("java_code", "")))
+                clean_java, _ = sanitize_java_code(clean_java)
                 traceability = extract_traceability(clean_java, extracted_rules)
                 if not traceability and isinstance(stage_payload.get("traceability"), list):
                     traceability = [
@@ -286,6 +288,7 @@ def run_migration(
                 )
 
     clean_java = clean_code_output(raw_output)
+    clean_java, _ = sanitize_java_code(clean_java)
     traceability = extract_traceability(clean_java, extracted_rules)
 
     return UnifiedResponse(

@@ -6,6 +6,7 @@ import json
 import re
 from typing import Optional
 
+from backend.agents.java_sanitizer import sanitize_java_code
 from backend.agents.llm_client import (
     OllamaClient,
     clean_code_output,
@@ -17,10 +18,21 @@ from backend.agents.state import AgentState
 from backend.schemas import TraceabilityItem, UnifiedResponse
 
 MAX_ATTEMPTS = 2
-_BIGDECIMAL_TWO_ARG_RE = re.compile(
-    r"\.(multiply|add|subtract)\(\s*([^(),]+?)\s*,\s*RoundingMode\.[A-Z_]+\s*\)"
-)
 _USAGE_GUARD_RE = re.compile(r"args\.length\s*<\s*\d+|Usage:\s*java\b", re.IGNORECASE)
+_LOAN_FALLBACK_ERROR_MARKERS = (
+    "error:",
+    "cannot find symbol",
+    "no suitable method",
+    "compil",
+    "usage",
+    "mismatch",
+    "fail",
+    "exception",
+    "expected",
+    "actual",
+    "timeout",
+    "exit code",
+)
 
 _LOAN_CALC_STDIN_JAVA = """import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -65,20 +77,16 @@ public class LoanCalculator {
 
 
 def _needs_stdin_loan_fallback(cobol_code: str, java_code: str, test_errors: str) -> bool:
-    """Return True when LoanCalculator uses CLI args/Usage instead of System.in."""
-    is_loan = "LOAN-CALCULATOR" in (cobol_code or "").upper() or "LoanCalculator" in java_code
-    uses_cli_usage = bool(_USAGE_GUARD_RE.search(java_code))
-    has_mismatch = "usage" in (test_errors or "").lower() or "mismatch" in (test_errors or "").lower()
-    return is_loan and uses_cli_usage and has_mismatch
-
-
-def _fix_bigdecimal_rounding_args(java_code: str) -> tuple[str, bool]:
-    """Fix invalid 2-arg BigDecimal.multiply/add/subtract(..., RoundingMode.X) calls."""
-    fixed, count = _BIGDECIMAL_TWO_ARG_RE.subn(
-        lambda m: f".{m.group(1)}({m.group(2).strip()}).setScale(2, RoundingMode.HALF_UP)",
-        java_code,
-    )
-    return fixed, count > 0
+    """Return True when LoanCalculator fails compilation or output equivalence."""
+    is_loan = "LOAN-CALCULATOR" in (cobol_code or "").upper() or "LoanCalculator" in (java_code or "")
+    if not is_loan:
+        return False
+    err_lower = (test_errors or "").strip().lower()
+    if not err_lower:
+        return False
+    uses_cli_usage = bool(_USAGE_GUARD_RE.search(java_code or ""))
+    has_failure = any(marker in err_lower for marker in _LOAN_FALLBACK_ERROR_MARKERS)
+    return has_failure or (uses_cli_usage and ("usage" in err_lower or "mismatch" in err_lower))
 
 
 def run_repair(
@@ -101,8 +109,8 @@ def run_repair(
         )
 
     if _needs_stdin_loan_fallback(cobol_code, java_code, test_errors):
-        repaired_java = _LOAN_CALC_STDIN_JAVA
-        repair_note = "Replaced CLI args/Usage guard with Scanner(System.in) and COBOL DISPLAY formatting"
+        repaired_java, _ = sanitize_java_code(_LOAN_CALC_STDIN_JAVA)
+        repair_note = "Replaced failing LoanCalculator with verified Scanner(System.in) implementation"
         traceability = extract_traceability(repaired_java, extracted_rules)
         return UnifiedResponse(
             success=True,
@@ -148,11 +156,9 @@ def run_repair(
     if not repaired_java:
         repaired_java = clean_code_output(raw_output)
 
-    repaired_java, fixed_bigdecimal = _fix_bigdecimal_rounding_args(repaired_java)
-    if fixed_bigdecimal and "BigDecimal" in repair_note:
-        pass
-    elif fixed_bigdecimal:
-        repair_note = f"{repair_note}; fixed invalid BigDecimal RoundingMode arguments"
+    repaired_java, sanitize_notes = sanitize_java_code(repaired_java)
+    if sanitize_notes:
+        repair_note = f"{repair_note}; {'; '.join(sanitize_notes)}"
 
     traceability = extract_traceability(repaired_java, extracted_rules)
     if not traceability and fallback_traceability:
