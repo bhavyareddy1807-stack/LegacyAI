@@ -59,6 +59,8 @@ REVIEWER_SYSTEM_PROMPT = (
     "}"
 )
 
+REVIEW_SYSTEM_PROMPT = REVIEWER_SYSTEM_PROMPT
+
 REPAIR_SYSTEM_PROMPT = (
     "You are a Java 21 surgical code-repair specialist.\n"
     "Apply a targeted fix ONLY for the reported review findings or compiler/test "

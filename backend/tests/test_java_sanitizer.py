@@ -13,13 +13,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from backend.agents.java_sanitizer import (
+from backend.agents.runtime import (
     ensure_standard_imports,
     fix_bigdecimal_rounding_args,
+    run_migration,
+    run_repair,
     sanitize_java_code,
 )
-from backend.agents.migration_node import run_migration
-from backend.agents.repair_node import run_repair
 from backend.testing.java_runner import run_java
 
 
@@ -106,7 +106,7 @@ class TestMigrationAndRepairIntegration:
     }
 }"""
         monkeypatch.setattr(
-            "backend.agents.llm_client.OllamaClient.generate",
+            "backend.agents.runtime.OllamaClient.generate",
             lambda self, prompt, system=None, **kwargs: f"```java\n{broken_java}\n```",
         )
         res = run_migration(cobol_code="PROCEDURE DIVISION.\nDISPLAY 'OK'.")
@@ -133,7 +133,7 @@ class TestMigrationAndRepairIntegration:
     }
 }"""
         monkeypatch.setattr(
-            "backend.agents.llm_client.OllamaClient.generate",
+            "backend.agents.runtime.OllamaClient.generate",
             lambda self, prompt, system=None, **kwargs: broken_java,
         )
         res = run_repair(
@@ -157,7 +157,7 @@ class TestMigrationAndRepairIntegration:
         def _forbid_llm(*args, **kwargs):
             raise AssertionError("LLM should not be called when LoanCalculator fallback applies")
 
-        monkeypatch.setattr("backend.agents.llm_client.OllamaClient.generate", _forbid_llm)
+        monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _forbid_llm)
 
         res = run_repair(
             cobol_code="PROGRAM-ID. LOAN-CALCULATOR.",

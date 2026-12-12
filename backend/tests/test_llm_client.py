@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from backend.agents.llm_client import (
+from backend.agents.runtime import (
     DEFAULT_KEEP_ALIVE,
     DEFAULT_MODEL,
     DEFAULT_NUM_CTX,
@@ -114,7 +114,7 @@ class TestFallbackCacheAndOllamaClient:
         def _forbid_network(*args: Any, **kwargs: Any) -> Any:
             raise AssertionError("httpx.Client should not be called in fallback mode")
 
-        monkeypatch.setattr("backend.agents.llm_client.httpx.Client", _forbid_network)
+        monkeypatch.setattr("backend.agents.runtime.httpx.Client", _forbid_network)
 
         client = OllamaClient()
         raw = client.generate(prompt="migrate loan_calculator.cbl")
@@ -155,7 +155,7 @@ class TestFallbackCacheAndOllamaClient:
                 captured["payload"] = json
                 return _FakeResponse()
 
-        monkeypatch.setattr("backend.agents.llm_client.httpx.Client", _FakeClient)
+        monkeypatch.setattr("backend.agents.runtime.httpx.Client", _FakeClient)
 
         client = OllamaClient()
         result = client.generate_json(prompt="Translate COBOL", system="System msg")

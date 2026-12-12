@@ -413,37 +413,39 @@ export function usePipeline() {
       : migrationRes?.data?.java_code || '';
     const stagePayload = generatedJava ? { ...payload, java_code: generatedJava } : payload;
 
-    // Step 5: Review / Preparing test cases
-    setActiveStage('review');
-    setStageStatuses((prev) => ({ ...prev, review: 'running' }));
-    const reviewRes = await runStage('review', stagePayload, false);
-    const reviewStatus = resolveStageStatus(reviewRes);
-    setStageStatuses((prev) => ({ ...prev, review: reviewStatus }));
-    mergeStageResponse('review', reviewRes);
-
-    if (!reviewRes.success || reviewStatus === 'failed') {
-      setProcessingStatuses((prev) => ({ ...prev, prepare_tests: 'failed' }));
-      setIsRunning(false);
-      setCurrentView('comparison');
-      return;
-    }
-    setProcessingStatuses((prev) => ({ ...prev, prepare_tests: 'completed', validate_outputs: 'running' }));
-
-    // Step 6: Testing (Validating program outputs)
+    // Step 5 & 6: Run Review + Testing (with bounded self-heal) concurrently via Promise.all
     setActiveStage('testing');
-    setStageStatuses((prev) => ({ ...prev, testing: 'running' }));
-    const testingRes = await runTestingWithHeal(payload, generatedJava);
+    setStageStatuses((prev) => ({ ...prev, review: 'running', testing: 'running' }));
+    setProcessingStatuses((prev) => ({
+      ...prev,
+      prepare_tests: 'running',
+      validate_outputs: 'running',
+    }));
+
+    const [reviewRes, testingRes] = await Promise.all([
+      runStage('review', stagePayload, false),
+      runTestingWithHeal(payload, generatedJava),
+    ]);
+
+    const reviewStatus = resolveStageStatus(reviewRes);
     const testingStatus = resolveStageStatus(testingRes);
-    setStageStatuses((prev) => ({ ...prev, testing: testingStatus }));
+
+    setStageStatuses((prev) => ({
+      ...prev,
+      review: reviewStatus,
+      testing: testingStatus,
+    }));
+    mergeStageResponse('review', reviewRes);
     mergeStageResponse('testing', testingRes);
 
     setProcessingStatuses((prev) => ({
       ...prev,
+      prepare_tests: !reviewRes?.success || reviewStatus === 'failed' ? 'failed' : 'completed',
       validate_outputs: !testingRes?.success || testingStatus === 'failed' ? 'failed' : 'completed',
     }));
 
     setIsRunning(false);
-    // Automatically navigate to Code Comparison once Java generation completes
+    // Automatically navigate to Code Comparison once parallel review & testing complete
     setCurrentView('comparison');
   }, [buildPayload, mergeStageResponse, runTestingWithHeal]);
 

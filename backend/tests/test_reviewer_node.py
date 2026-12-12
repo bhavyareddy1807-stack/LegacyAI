@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from backend.agents.reviewer_node import run_review
+from backend.agents.runtime import run_review
 from backend.schemas import UnifiedResponse
 
 COBOL_WITH_GE = """       IF LOAN-SCORE >= 700
@@ -53,7 +53,7 @@ def test_run_review_detects_boundary_bug_and_returns_warning_status(
         }
     )
     monkeypatch.setattr(
-        "backend.agents.llm_client.OllamaClient.generate",
+        "backend.agents.runtime.OllamaClient.generate",
         lambda self, prompt, system=None, **kwargs: f"```json\n{mock_review_json}\n```",
     )
 
@@ -106,7 +106,7 @@ def test_run_review_returns_completed_when_only_info_findings(
         }
     )
     monkeypatch.setattr(
-        "backend.agents.llm_client.OllamaClient.generate",
+        "backend.agents.runtime.OllamaClient.generate",
         lambda self, prompt, system=None, **kwargs: mock_review_json,
     )
 

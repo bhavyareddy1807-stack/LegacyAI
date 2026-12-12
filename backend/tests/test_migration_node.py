@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from backend.agents.migration_node import extract_traceability, run_migration
+from backend.agents.runtime import extract_traceability, run_migration
 from backend.main import app
 from backend.schemas import TraceabilityItem, UnifiedResponse
 
@@ -68,7 +68,7 @@ class TestRunMigrationAndEndpoint:
     ) -> None:
         monkeypatch.setenv("USE_FALLBACK_CACHE", "false")
         monkeypatch.setattr(
-            "backend.agents.llm_client.OllamaClient.generate",
+            "backend.agents.runtime.OllamaClient.generate",
             lambda self, prompt, system=None, **kwargs: MOCK_FENCED_JAVA,
         )
 
@@ -103,7 +103,7 @@ class TestRunMigrationAndEndpoint:
     ) -> None:
         monkeypatch.setenv("USE_FALLBACK_CACHE", "false")
         monkeypatch.setattr(
-            "backend.agents.llm_client.OllamaClient.generate",
+            "backend.agents.runtime.OllamaClient.generate",
             lambda self, prompt, system=None, **kwargs: MOCK_FENCED_JAVA,
         )
 
@@ -136,7 +136,7 @@ class TestRunMigrationAndEndpoint:
     ) -> None:
         monkeypatch.setenv("USE_FALLBACK_CACHE", "false")
         monkeypatch.setattr(
-            "backend.agents.llm_client.OllamaClient.generate",
+            "backend.agents.runtime.OllamaClient.generate",
             lambda self, prompt, system=None, **kwargs: MOCK_FENCED_JAVA,
         )
 

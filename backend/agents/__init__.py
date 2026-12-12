@@ -1,19 +1,29 @@
 """AI migration, review, and repair agents package."""
 
-from backend.agents.llm_client import (
+from backend.agents.runtime import (
+    AGENT_CACHE,
+    AgentCache,
     OllamaClient,
+    ROUND_ROBIN_POOL,
+    RoundRobinPool,
     clean_code_output,
     extract_json,
     is_fallback_cache_enabled,
     load_fallback_cache,
+    run_agent_with_budget,
+    run_parallel_agents,
 )
-from backend.agents.state import AgentState
 
 __all__ = [
-    "AgentState",
+    "AGENT_CACHE",
+    "AgentCache",
     "OllamaClient",
+    "ROUND_ROBIN_POOL",
+    "RoundRobinPool",
     "clean_code_output",
     "extract_json",
     "is_fallback_cache_enabled",
     "load_fallback_cache",
+    "run_agent_with_budget",
+    "run_parallel_agents",
 ]

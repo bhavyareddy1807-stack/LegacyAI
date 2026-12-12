@@ -249,7 +249,7 @@ function AppContent() {
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-        {currentView !== 'processing' && errors.length > 0 && (
+        {(!isRunning || currentView !== 'processing') && errors.length > 0 && (
           <Alert variant="error" title="Backend Execution Error">
             <ul className="list-disc pl-4 space-y-0.5">
               {errors.map((err, idx) => (

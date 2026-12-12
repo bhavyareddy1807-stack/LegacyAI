@@ -10,6 +10,7 @@ export const STAGE_ENDPOINTS = {
   review: '/api/review',
   testing: '/api/test',
   repair: '/api/repair',
+  parallel: '/api/agents/parallel',
   publish: '/api/publish',
 };
 

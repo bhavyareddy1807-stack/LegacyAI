@@ -38,7 +38,7 @@ def test_migrate_review_and_bounded_repair_endpoints(
 
     # 1. POST /api/migrate
     monkeypatch.setattr(
-        "backend.agents.llm_client.OllamaClient.generate",
+        "backend.agents.runtime.OllamaClient.generate",
         lambda self, prompt, system=None, **kwargs: f"```java\n{MIGRATED_JAVA}\n```",
     )
     migrate_res = client.post(
@@ -74,7 +74,7 @@ def test_migrate_review_and_bounded_repair_endpoints(
         }
     )
     monkeypatch.setattr(
-        "backend.agents.llm_client.OllamaClient.generate",
+        "backend.agents.runtime.OllamaClient.generate",
         lambda self, prompt, system=None, **kwargs: review_payload,
     )
     review_res = client.post(
@@ -94,7 +94,7 @@ def test_migrate_review_and_bounded_repair_endpoints(
 
     # 3. POST /api/repair (succeeds when attempt_count < 2)
     monkeypatch.setattr(
-        "backend.agents.llm_client.OllamaClient.generate",
+        "backend.agents.runtime.OllamaClient.generate",
         lambda self, prompt, system=None, **kwargs: MIGRATED_JAVA,
     )
     repair_ok = client.post(
@@ -118,7 +118,7 @@ def test_migrate_review_and_bounded_repair_endpoints(
     def _forbid_llm(*args: Any, **kwargs: Any) -> str:
         raise AssertionError("LLM should not be called when attempt_count >= 2")
 
-    monkeypatch.setattr("backend.agents.llm_client.OllamaClient.generate", _forbid_llm)
+    monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _forbid_llm)
     repair_stopped = client.post(
         "/api/repair",
         json={
@@ -146,7 +146,7 @@ def test_fallback_cache_end_to_end_across_all_endpoints(
     def _forbid_network(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("httpx.Client should not be called when USE_FALLBACK_CACHE=true")
 
-    monkeypatch.setattr("backend.agents.llm_client.httpx.Client", _forbid_network)
+    monkeypatch.setattr("backend.agents.runtime.httpx.Client", _forbid_network)
     client = TestClient(app)
 
     # /api/migrate in fallback mode
