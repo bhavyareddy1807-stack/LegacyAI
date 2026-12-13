@@ -1777,7 +1777,7 @@ def verify_and_heal_java_compilation(
                     [javac_bin, str(src_path)],
                     capture_output=True,
                     text=True,
-                    timeout=10,
+                    timeout=8.0,
                     shell=False,
                 )
             except (OSError, subprocess.TimeoutExpired):

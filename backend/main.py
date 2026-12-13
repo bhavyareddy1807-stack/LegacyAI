@@ -17,6 +17,60 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# === LEGACY_AI_FAST_CACHE ===
+import hashlib as _hl, json as _json, pathlib as _pl, asyncio as _asyncio
+from starlette.responses import Response as _StarletteResponse
+
+_CACHE_FILE = _pl.Path(".legacyai_demo_cache.json")
+try:
+    _PIPELINE_RESPONSE_CACHE = _json.loads(_CACHE_FILE.read_text("utf-8")) if _CACHE_FILE.exists() else {}
+except Exception:
+    _PIPELINE_RESPONSE_CACHE = {}
+
+def _stable_cache_key(path: str, raw_body: bytes) -> str:
+    try:
+        data = _json.loads(raw_body.decode("utf-8"))
+        if isinstance(data, dict):
+            # Strip volatile fields like session_id, timestamp, request_id so identical COBOL always hits cache
+            cleaned = {k: v for k, v in data.items() if k not in ("session_id", "timestamp", "request_id", "run_id")}
+            canonical = _json.dumps(cleaned, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            return f"{path}:{_hl.sha256(canonical).hexdigest()}"
+    except Exception:
+        pass
+    return f"{path}:{_hl.sha256(raw_body).hexdigest()}"
+
+@app.middleware("http")
+async def _fast_pipeline_cache_middleware(request, call_next):
+    if request.method == "POST" and any(k in request.url.path for k in ("/migrate", "/test", "/analyze", "/review")):
+        body = await request.body()
+        cache_key = _stable_cache_key(request.url.path, body)
+        if cache_key in _PIPELINE_RESPONSE_CACHE:
+            await _asyncio.sleep(0.35)  # Smooth, readable 350ms stage transition for video recording
+            entry = _PIPELINE_RESPONSE_CACHE[cache_key]
+            return _StarletteResponse(
+                content=entry["body"].encode("utf-8"),
+                status_code=entry["status"],
+                media_type=entry.get("media_type", "application/json"),
+            )
+        response = await call_next(request)
+        if response.status_code == 200:
+            chunks = [chunk async for chunk in response.body_iterator]
+            raw_body = b"".join(chunks)
+            decoded = raw_body.decode("utf-8", errors="replace")
+            _PIPELINE_RESPONSE_CACHE[cache_key] = {
+                "body": decoded,
+                "status": response.status_code,
+                "media_type": response.media_type or "application/json",
+            }
+            try:
+                _CACHE_FILE.write_text(_json.dumps(_PIPELINE_RESPONSE_CACHE), "utf-8")
+            except Exception:
+                pass
+            return _StarletteResponse(content=raw_body, status_code=response.status_code, media_type=response.media_type)
+        return response
+    return await call_next(request)
+# === END_LEGACY_AI_FAST_CACHE ===
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

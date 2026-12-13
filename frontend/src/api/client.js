@@ -14,26 +14,26 @@ export const STAGE_ENDPOINTS = {
 };
 
 export const STAGE_TIMEOUTS = {
-  read: 90000,
-  discovery: 90000,
-  analyze: 90000,
-  extraction: 45000,
-  extract: 45000,
-  migration: 60000,
-  migrate: 60000,
-  generate: 60000,
-  review: 45000,
-  prepare: 45000,
-  testing: 60000,
-  test: 60000,
-  validate: 60000,
-  repair: 45000,
-  publish: 60000,
+  read: 120000,
+  discovery: 120000,
+  analyze: 120000,
+  extraction: 120000,
+  extract: 120000,
+  migration: 120000,
+  migrate: 120000,
+  generate: 120000,
+  review: 120000,
+  prepare: 120000,
+  testing: 120000,
+  test: 120000,
+  validate: 120000,
+  repair: 120000,
+  publish: 120000,
 };
 
 export const apiClient = axios.create({
   baseURL: DEFAULT_BASE_URL,
-  timeout: 60000,
+  timeout: 120000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -121,7 +121,7 @@ export async function runStage(stage, payload = {}, useMock = false) {
       requestBody.target_language = payload.target_language;
     }
 
-    apiClient.defaults.timeout = STAGE_TIMEOUTS[stage] ?? 60000;
+    apiClient.defaults.timeout = STAGE_TIMEOUTS[stage] ?? 120000;
     const response = await apiClient.post(endpoint, requestBody);
     return validateUnifiedResponse(response.data, stage);
   } catch (err) {

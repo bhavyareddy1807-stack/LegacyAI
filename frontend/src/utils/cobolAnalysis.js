@@ -93,7 +93,7 @@ export function generateDefaultTestCases(cobolCode = '') {
       { case_id: 'TC-01', category: 'Normal', label: 'Standard Borrower', input: '720, 40000.00, 15' },
       { case_id: 'TC-02', category: 'Boundary', label: 'Prime Threshold 750', input: '750, 50000.00, 15' },
       { case_id: 'TC-03', category: 'Zero', label: 'Zero Loan Amount', input: '700, 0.00, 10' },
-      { case_id: 'TC-04', category: 'Negative', label: 'Negative Term Years', input: '680, 90000.00, -5' },
+      { case_id: 'TC-04', category: 'Negative', label: 'Negative Term Years', input: '680, 120000.00, -5' },
       { case_id: 'TC-05', category: 'Max/Edge', label: 'High-Value Surcharge', input: '820, 999999.99, 30' },
     ];
   }

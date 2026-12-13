@@ -96,7 +96,7 @@ def publish_to_github(
         with httpx.Client(
             base_url=GITHUB_API_BASE,
             headers=headers,
-            timeout=6.0,
+            timeout=8.0,
             transport=transport,
         ) as client:
             repo_resp = client.get(f"/repos/{request.repo_owner}/{request.repo_name}")
