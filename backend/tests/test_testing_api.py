@@ -322,9 +322,8 @@ def test_post_api_test_inline_pasted_program_smoke_execution(monkeypatch):
     assert payload["success"] is True
     assert payload["status"] == "completed"
     assert payload["warnings"] == []
-    assert payload["data"]["passed"] == 1
+    assert payload["data"]["passed"] == 4
     assert payload["data"]["test_results"][0]["cobol_out"] == "HELLO"
     assert payload["data"]["test_results"][0]["java_out"] == "HELLO"
-    assert payload["data"]["passed"] == 1
-    assert payload["data"]["total"] == 1
+    assert payload["data"]["total"] == 4
     assert payload["data"]["test_results"][0]["status"] == "PASS"

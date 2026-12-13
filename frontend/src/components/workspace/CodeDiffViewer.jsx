@@ -184,8 +184,8 @@ export function CodeDiffViewer({
     });
   };
 
-  const passedTests = (Array.isArray(testResults) ? testResults.slice(0, 1) : []).filter((t) => t.status === 'PASS').length;
-  const failedTests = (Array.isArray(testResults) ? testResults.slice(0, 1) : []).filter((t) => t.status === 'FAIL').length;
+  const passedTests = (Array.isArray(testResults) ? testResults : []).filter((t) => t.status === 'PASS').length;
+  const failedTests = (Array.isArray(testResults) ? testResults : []).filter((t) => t.status === 'FAIL').length;
   const parityStatus = !testsExecuted || testResults.length === 0
     ? { label: 'Pending Validation', variant: 'pending', Icon: Clock }
     : failedTests === 0
@@ -444,7 +444,7 @@ export function CodeDiffViewer({
               <span className="font-semibold text-[#0F172A]">{testResults.length}</span> test cases.
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {(Array.isArray(testResults) && testResults.length > 0 ? testResults.slice(0, 1) : []).map((tc) => {
+              {(Array.isArray(testResults) && testResults.length > 0 ? testResults : []).map((tc) => {
                 const isPass = tc.status === 'PASS';
                 return (
                   <div

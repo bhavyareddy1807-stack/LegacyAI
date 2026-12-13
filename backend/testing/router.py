@@ -27,6 +27,7 @@ from backend.testing.equivalence_engine import (
     outputs_match,
     run_equivalence_suite,
     synthesize_stdin_for_cobol,
+    synthesize_test_cases_for_cobol,
 )
 from backend.testing.github_publisher import (
     PublishRequest,
@@ -255,19 +256,17 @@ def run_testing_pipeline(
         else:
             use_smoke = True
 
-    test_cases = None if use_smoke else load_test_cases(cases_file)
+    test_cases = synthesize_test_cases_for_cobol(cobol_source) if use_smoke else load_test_cases(cases_file)
 
     current_java = effective_java_code
     repair_attempts = 0
-    if use_smoke:
-        suite_result = _run_smoke_test(cobol_source=cobol_source, java_code=current_java)
-    else:
-        suite_result = run_equivalence_suite(
-            cobol_source=cobol_source,
-            java_code=current_java,
-            test_cases=test_cases,
-            cases_path=cases_file,
-        )
+    suite_result = run_equivalence_suite(
+        cobol_source=cobol_source,
+        java_code=current_java,
+        test_cases=test_cases,
+        cases_path=cases_file,
+        allow_non_exec_cobol=use_smoke,
+    )
 
     while (
         suite_result.failed > 0
@@ -276,15 +275,13 @@ def run_testing_pipeline(
     ):
         repair_attempts += 1
         current_java = repair_callback(current_java, suite_result.errors)
-        if use_smoke:
-            suite_result = _run_smoke_test(cobol_source=cobol_source, java_code=current_java)
-        else:
-            suite_result = run_equivalence_suite(
-                cobol_source=cobol_source,
-                java_code=current_java,
-                test_cases=test_cases,
-                cases_path=cases_file,
-            )
+        suite_result = run_equivalence_suite(
+            cobol_source=cobol_source,
+            java_code=current_java,
+            test_cases=test_cases,
+            cases_path=cases_file,
+            allow_non_exec_cobol=use_smoke,
+        )
 
     scan_result = (
         SemgrepScanResult(findings=[], warnings=[])

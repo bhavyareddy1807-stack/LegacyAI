@@ -260,9 +260,9 @@ class TestArbitraryCobolPrograms:
         )
         assert test1.status_code == 200
         t1_data = test1.json()["data"]
-        assert t1_data["total"] == 1
-        assert len(t1_data["test_results"]) == 1
-        assert t1_data["test_results"][0]["case_id"] == "TC01"
+        assert t1_data["total"] == 4
+        assert len(t1_data["test_results"]) == 4
+        assert t1_data["test_results"][0]["case_id"] == "TC-01"
         if shutil.which("javac") and shutil.which("java"):
             assert "GROSS=2200.00" in t1_data["test_results"][0]["java_out"]
 
@@ -317,9 +317,9 @@ class TestArbitraryCobolPrograms:
         )
         assert test2.status_code == 200
         t2_data = test2.json()["data"]
-        assert t2_data["total"] == 1
-        assert len(t2_data["test_results"]) == 1
-        assert t2_data["test_results"][0]["case_id"] == "TC01"
+        assert t2_data["total"] == 4
+        assert len(t2_data["test_results"]) == 4
+        assert t2_data["test_results"][0]["case_id"] == "TC-01"
         if shutil.which("javac") and shutil.which("java"):
             # Synthesized stdin starts with 100\n5 -> 100 * 5 = 500
             assert "TAX=500" in t2_data["test_results"][0]["java_out"]
@@ -385,8 +385,8 @@ class TestArbitraryCobolPrograms:
         )
         assert test_res.status_code == 200
         t_data = test_res.json()["data"]
-        assert t_data["total"] == 1
-        assert t_data["test_results"][0]["case_id"] == "TC01"
+        assert t_data["total"] == 4
+        assert t_data["test_results"][0]["case_id"] == "TC-01"
         if shutil.which("javac") and shutil.which("java"):
             assert t_data["test_results"][0]["java_out"] == "HELLO WORLD"
         assert t_data["test_results"][0]["input"] == ""
@@ -458,11 +458,11 @@ class TestArbitraryCobolPrograms:
         assert test_res.status_code == 200
         t_body = test_res.json()
         assert t_body["errors"] == []
-        assert t_body["data"]["total"] == 1
+        assert t_body["data"]["total"] == 4
         assert t_body["data"]["test_results"][0]["input"] == ""
         if shutil.which("javac") and shutil.which("java"):
             assert t_body["success"] is True
-            assert t_body["data"]["passed"] == 1
+            assert t_body["data"]["passed"] == 4
 
     def test_atm_interactive_loop_terminates_fast_with_loop_guard_and_menu_exit(
         self, monkeypatch: pytest.MonkeyPatch
@@ -523,7 +523,7 @@ class TestArbitraryCobolPrograms:
         elapsed = time.perf_counter() - t0
         assert test_res.status_code == 200
         t_body = test_res.json()
-        assert t_body["data"]["total"] == 1
+        assert t_body["data"]["total"] == 4
         assert "4" in t_body["data"]["test_results"][0]["input"]
         assert elapsed < 10.0
         if shutil.which("javac") and shutil.which("java"):
@@ -596,10 +596,10 @@ class TestArbitraryCobolPrograms:
         assert test_res.status_code == 200
         t_body = test_res.json()
         assert t_body["errors"] == []
-        assert t_body["data"]["total"] == 1
+        assert t_body["data"]["total"] == 4
         if shutil.which("javac") and shutil.which("java"):
             assert t_body["success"] is True
-            assert t_body["data"]["passed"] == 1
+            assert t_body["data"]["passed"] == 4
 
     def test_atm_interactive_loop_terminates_fast_with_loop_guard_and_menu_exit(
         self, monkeypatch: pytest.MonkeyPatch
@@ -660,7 +660,7 @@ class TestArbitraryCobolPrograms:
         elapsed = time.perf_counter() - t0
         assert test_res.status_code == 200
         t_body = test_res.json()
-        assert t_body["data"]["total"] == 1
+        assert t_body["data"]["total"] == 4
         assert "4" in t_body["data"]["test_results"][0]["input"]
         assert elapsed < 10.0
         if shutil.which("javac") and shutil.which("java"):
@@ -721,10 +721,10 @@ class TestArbitraryCobolPrograms:
         assert test_res.status_code == 200
         t_body = test_res.json()
         assert t_body["errors"] == []
-        assert t_body["data"]["total"] == 1
+        assert t_body["data"]["total"] == 4
         if shutil.which("javac") and shutil.which("java"):
             assert t_body["success"] is True
-            assert t_body["data"]["passed"] == 1
+            assert t_body["data"]["passed"] == 4
 
     def test_atm_interactive_loop_terminates_fast_with_loop_guard_and_menu_exit(
         self, monkeypatch: pytest.MonkeyPatch
@@ -785,7 +785,7 @@ class TestArbitraryCobolPrograms:
         elapsed = time.perf_counter() - t0
         assert test_res.status_code == 200
         t_body = test_res.json()
-        assert t_body["data"]["total"] == 1
+        assert t_body["data"]["total"] == 4
         assert "4" in t_body["data"]["test_results"][0]["input"]
         assert elapsed < 10.0
         if shutil.which("javac") and shutil.which("java"):
@@ -858,10 +858,10 @@ class TestArbitraryCobolPrograms:
         assert test_res.status_code == 200
         t_body = test_res.json()
         assert t_body["errors"] == []
-        assert t_body["data"]["total"] == 1
+        assert t_body["data"]["total"] == 4
         if shutil.which("javac") and shutil.which("java"):
             assert t_body["success"] is True
-            assert t_body["data"]["passed"] == 1
+            assert t_body["data"]["passed"] == 4
 
     def test_atm_interactive_loop_terminates_fast_with_loop_guard_and_menu_exit(
         self, monkeypatch: pytest.MonkeyPatch
@@ -922,7 +922,7 @@ class TestArbitraryCobolPrograms:
         elapsed = time.perf_counter() - t0
         assert test_res.status_code == 200
         t_body = test_res.json()
-        assert t_body["data"]["total"] == 1
+        assert t_body["data"]["total"] == 4
         assert "4" in t_body["data"]["test_results"][0]["input"]
         assert elapsed < 10.0
         if shutil.which("javac") and shutil.which("java"):
