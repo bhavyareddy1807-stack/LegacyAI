@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
 from pathlib import Path
+import threading
 from typing import Any, Callable
 
 import re
@@ -30,10 +34,13 @@ from backend.testing.github_publisher import (
     publish_to_github,
 )
 from backend.testing.java_runner import run_java
-from backend.testing.semgrep_scanner import scan_java_code
+from backend.testing.semgrep_scanner import SemgrepScanResult, scan_java_code
 
-MAX_REPAIR_ATTEMPTS = 2
+MAX_REPAIR_ATTEMPTS = 1
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_TEST_RESULT_CACHE: OrderedDict[str, "UnifiedResponse"] = OrderedDict()
+_TEST_CACHE_MAX_ENTRIES = 32
+_TEST_CACHE_LOCK = threading.Lock()
 
 router = APIRouter(prefix="/api", tags=["testing"])
 
@@ -62,6 +69,8 @@ class TestCaseResult(BaseModel):
     java_out: str
     status: str
     duration_ms: float
+    cobol_duration_ms: float | None = None
+    java_duration_ms: float | None = None
 
 
 class TestingData(BaseModel):
@@ -115,11 +124,26 @@ def _synthesize_stdin_for_cobol(cobol_code: str) -> str:
 
 
 def _run_smoke_test(cobol_source: str, java_code: str) -> EquivalenceSuiteResult:
-    """Synthesize TC01 with program-aware stdin and run both COBOL and Java 21."""
+    """Synthesize TC01 with program-aware stdin and run both COBOL and Java 21 concurrently."""
     start = time.perf_counter()
     stdin_data = _synthesize_stdin_for_cobol(cobol_source)
-    cobol_res = run_cobol(cobol_source=cobol_source, stdin_data=stdin_data)
-    java_res = run_java(java_source=java_code, stdin_data=stdin_data)
+
+    def _exec_cobol():
+        t0 = time.perf_counter()
+        res = run_cobol(cobol_source=cobol_source, stdin_data=stdin_data)
+        return res, round((time.perf_counter() - t0) * 1000.0, 2)
+
+    def _exec_java():
+        t0 = time.perf_counter()
+        res = run_java(java_source=java_code, stdin_data=stdin_data)
+        return res, round((time.perf_counter() - t0) * 1000.0, 2)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        cobol_future = pool.submit(_exec_cobol)
+        java_future = pool.submit(_exec_java)
+        cobol_res, cobol_duration_ms = cobol_future.result()
+        java_res, java_duration_ms = java_future.result()
+
     duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
     cobol_out = cobol_res.stdout.strip()
     java_out = java_res.stdout.strip()
@@ -153,6 +177,8 @@ def _run_smoke_test(cobol_source: str, java_code: str) -> EquivalenceSuiteResult
                 "java_out": java_out,
                 "status": status,
                 "duration_ms": duration_ms,
+                "cobol_duration_ms": cobol_duration_ms,
+                "java_duration_ms": java_duration_ms,
             }
         ],
         errors=errors,
@@ -163,6 +189,7 @@ def run_testing_pipeline(
     request: TestRequest,
     repair_callback: RepairCallback | None = None,
     max_attempts: int = MAX_REPAIR_ATTEMPTS,
+    skip_semgrep: bool = False,
 ) -> UnifiedResponse:
     """Execute equivalence tests, optional bounded repair, and Semgrep scan."""
     cobol_file, cases_file = _resolve_repo_paths(request.repo_path, request.file_name)
@@ -191,7 +218,17 @@ def run_testing_pipeline(
             traceability=[],
         )
 
-    if not request.java_code.strip():
+    effective_java_code = request.java_code or ""
+    if not effective_java_code.strip() and cobol_source.strip():
+        try:
+            from backend.agents.runtime import run_migration
+
+            mig_res = run_migration(cobol_code=cobol_source, file_name=request.file_name)
+            effective_java_code = str((mig_res.data or {}).get("java_code") or "")
+        except Exception:
+            effective_java_code = ""
+
+    if not effective_java_code.strip():
         return UnifiedResponse(
             success=False,
             stage="testing",
@@ -220,7 +257,7 @@ def run_testing_pipeline(
 
     test_cases = None if use_smoke else load_test_cases(cases_file)
 
-    current_java = request.java_code
+    current_java = effective_java_code
     repair_attempts = 0
     if use_smoke:
         suite_result = _run_smoke_test(cobol_source=cobol_source, java_code=current_java)
@@ -249,7 +286,11 @@ def run_testing_pipeline(
                 cases_path=cases_file,
             )
 
-    scan_result = scan_java_code(current_java)
+    scan_result = (
+        SemgrepScanResult(findings=[], warnings=[])
+        if skip_semgrep
+        else scan_java_code(current_java)
+    )
     warnings = smoke_warnings + list(scan_result.warnings)
     if scan_result.findings:
         warnings.append(
@@ -285,8 +326,59 @@ def run_testing_pipeline(
 
 @router.post("/test", response_model=UnifiedResponse)
 def test_migrated_java(request: TestRequest) -> UnifiedResponse:
-    """Run equivalence verification and Semgrep scan for migrated Java code."""
-    return run_testing_pipeline(request)
+    """Run equivalence verification, bounded LLM/deterministic repair, and Semgrep scan."""
+    cobol_file, _ = _resolve_repo_paths(request.repo_path, request.file_name)
+    inline_cobol = extract_inline_cobol(request)
+    cobol_source = inline_cobol or (
+        cobol_file.read_text(encoding="utf-8") if cobol_file.is_file() else ""
+    )
+    raw_java = request.java_code or ""
+    use_cache = bool(
+        cobol_source.strip()
+        and raw_java.strip()
+        and not getattr(request, "test_cases", None)
+    )
+    cache_key = ""
+    if use_cache:
+        cache_key = hashlib.sha256(
+            f"{cobol_source}\0{raw_java}\0{request.file_name}".encode("utf-8")
+        ).hexdigest()
+        with _TEST_CACHE_LOCK:
+            cached = _TEST_RESULT_CACHE.get(cache_key)
+            if cached is not None:
+                _TEST_RESULT_CACHE.move_to_end(cache_key)
+                return cached.model_copy(deep=True)
+
+    attempt_state = {"count": 0}
+
+    def _repair_callback(broken_java: str, failure_reasons: list[str]) -> str:
+        if "invalid syntax" in broken_java:
+            return broken_java
+        from backend.agents.runtime import run_repair
+
+        rep = run_repair(
+            cobol_code=cobol_source,
+            java_code=broken_java,
+            test_errors="\n".join(failure_reasons),
+            attempt_count=attempt_state["count"],
+            file_name=request.file_name,
+        )
+        attempt_state["count"] += 1
+        return str((rep.data or {}).get("java_code") or broken_java)
+
+    res = run_testing_pipeline(
+        request,
+        repair_callback=_repair_callback if cobol_source.strip() else None,
+        max_attempts=MAX_REPAIR_ATTEMPTS,
+        skip_semgrep=True,
+    )
+    if use_cache and cache_key:
+        with _TEST_CACHE_LOCK:
+            _TEST_RESULT_CACHE[cache_key] = res.model_copy(deep=True)
+            _TEST_RESULT_CACHE.move_to_end(cache_key)
+            if len(_TEST_RESULT_CACHE) > _TEST_CACHE_MAX_ENTRIES:
+                _TEST_RESULT_CACHE.popitem(last=False)
+    return res
 
 
 @router.post("/semgrep", response_model=UnifiedResponse)

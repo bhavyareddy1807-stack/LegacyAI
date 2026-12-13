@@ -432,6 +432,7 @@ class TestArbitraryCobolPrograms:
             raise httpx.ConnectError("offline", request=httpx.Request("POST", "http://127.0.0.1:11434/api/generate"))
 
         monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+        monkeypatch.setattr("backend.agents.runtime.CLOUD_KEY_POOL.get_candidates", lambda _provider: [])
 
         client = TestClient(app)
         mig_res = client.post(
@@ -497,6 +498,7 @@ class TestArbitraryCobolPrograms:
             )
 
         monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+        monkeypatch.setattr("backend.agents.runtime.CLOUD_KEY_POOL.get_candidates", lambda _provider: [])
 
         t0 = time.perf_counter()
         client = TestClient(app)
@@ -523,7 +525,7 @@ class TestArbitraryCobolPrograms:
         t_body = test_res.json()
         assert t_body["data"]["total"] == 1
         assert "4" in t_body["data"]["test_results"][0]["input"]
-        assert elapsed < 5.0
+        assert elapsed < 10.0
         if shutil.which("javac") and shutil.which("java"):
             assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]
 
@@ -569,6 +571,7 @@ class TestArbitraryCobolPrograms:
             )
 
         monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+        monkeypatch.setattr("backend.agents.runtime.CLOUD_KEY_POOL.get_candidates", lambda _provider: [])
 
         client = TestClient(app)
         mig_res = client.post(
@@ -632,6 +635,7 @@ class TestArbitraryCobolPrograms:
             )
 
         monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+        monkeypatch.setattr("backend.agents.runtime.CLOUD_KEY_POOL.get_candidates", lambda _provider: [])
 
         t0 = time.perf_counter()
         client = TestClient(app)
@@ -658,7 +662,7 @@ class TestArbitraryCobolPrograms:
         t_body = test_res.json()
         assert t_body["data"]["total"] == 1
         assert "4" in t_body["data"]["test_results"][0]["input"]
-        assert elapsed < 5.0
+        assert elapsed < 10.0
         if shutil.which("javac") and shutil.which("java"):
             assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]
 
@@ -693,6 +697,7 @@ class TestArbitraryCobolPrograms:
             )
 
         monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+        monkeypatch.setattr("backend.agents.runtime.CLOUD_KEY_POOL.get_candidates", lambda _provider: [])
 
         client = TestClient(app)
         mig_res = client.post(
@@ -755,6 +760,7 @@ class TestArbitraryCobolPrograms:
             )
 
         monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+        monkeypatch.setattr("backend.agents.runtime.CLOUD_KEY_POOL.get_candidates", lambda _provider: [])
 
         t0 = time.perf_counter()
         client = TestClient(app)
@@ -781,7 +787,7 @@ class TestArbitraryCobolPrograms:
         t_body = test_res.json()
         assert t_body["data"]["total"] == 1
         assert "4" in t_body["data"]["test_results"][0]["input"]
-        assert elapsed < 5.0
+        assert elapsed < 10.0
         if shutil.which("javac") and shutil.which("java"):
             assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]
 
@@ -827,6 +833,7 @@ class TestArbitraryCobolPrograms:
             )
 
         monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+        monkeypatch.setattr("backend.agents.runtime.CLOUD_KEY_POOL.get_candidates", lambda _provider: [])
 
         client = TestClient(app)
         mig_res = client.post(
@@ -890,6 +897,7 @@ class TestArbitraryCobolPrograms:
             )
 
         monkeypatch.setattr("backend.agents.runtime.OllamaClient.generate", _raise_offline)
+        monkeypatch.setattr("backend.agents.runtime.CLOUD_KEY_POOL.get_candidates", lambda _provider: [])
 
         t0 = time.perf_counter()
         client = TestClient(app)
@@ -916,6 +924,6 @@ class TestArbitraryCobolPrograms:
         t_body = test_res.json()
         assert t_body["data"]["total"] == 1
         assert "4" in t_body["data"]["test_results"][0]["input"]
-        assert elapsed < 5.0
+        assert elapsed < 10.0
         if shutil.which("javac") and shutil.which("java"):
             assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]

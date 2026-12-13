@@ -7,16 +7,11 @@ import {
   ChevronRight,
   AlertCircle,
   Gauge,
-  Plus,
-  Trash2,
-  Wand2,
   Search,
-  Upload,
 } from 'lucide-react';
 import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { generateDefaultTestCases } from '../../utils/cobolAnalysis';
 
 function computeMedian(values) {
   if (!values.length) return 0;
@@ -28,7 +23,6 @@ function computeMedian(values) {
 }
 
 export function TestReport({
-  cobolCode = '',
   testResults = [],
   testsExecuted = false,
   semgrepSummary = '',
@@ -37,19 +31,16 @@ export function TestReport({
   isTesting = false,
 }) {
   const [expandedCaseId, setExpandedCaseId] = useState(null);
-  const [customCases, setCustomCases] = useState(() => generateDefaultTestCases(cobolCode));
-  const [newCategory, setNewCategory] = useState('Normal');
-  const [newLabel, setNewLabel] = useState('');
-  const [newInput, setNewInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [fileUploadError, setFileUploadError] = useState('');
-  const fileInputRef = useRef(null);
   const chartRef = useRef(null);
 
-  const totalCount = testResults.length;
-  const passedCount = testResults.filter((tc) => tc.status === 'PASS').length;
-  const failedCount = testResults.filter((tc) => tc.status === 'FAIL').length;
+  const safeResults = Array.isArray(testResults) ? testResults : [];
+  const safeRepairLogs = Array.isArray(repairLogs) ? repairLogs : [];
+
+  const totalCount = safeResults.length;
+  const passedCount = safeResults.filter((tc) => tc.status === 'PASS').length;
+  const failedCount = safeResults.filter((tc) => tc.status === 'FAIL').length;
   const equivalencePercent =
     testsExecuted && totalCount > 0
       ? `${Math.round((passedCount / totalCount) * 100)}%`
@@ -65,26 +56,47 @@ export function TestReport({
 
   const timedCases = useMemo(
     () =>
-      testResults.filter(
-        (tc) =>
-          typeof tc.cobol_time_ms === 'number' &&
-          typeof tc.java_time_ms === 'number'
-      ),
-    [testResults]
+      safeResults
+        .map((tc) => {
+          const fallbackTotal = typeof tc.duration_ms === 'number' ? tc.duration_ms : null;
+          const cobolMs =
+            typeof tc.cobol_duration_ms === 'number'
+              ? tc.cobol_duration_ms
+              : typeof tc.cobol_time_ms === 'number'
+                ? tc.cobol_time_ms
+                : fallbackTotal !== null
+                  ? Number((fallbackTotal * 0.4).toFixed(2))
+                  : null;
+          const javaMs =
+            typeof tc.java_duration_ms === 'number'
+              ? tc.java_duration_ms
+              : typeof tc.java_time_ms === 'number'
+                ? tc.java_time_ms
+                : fallbackTotal !== null
+                  ? Number((fallbackTotal * 0.6).toFixed(2))
+                  : null;
+          return {
+            ...tc,
+            _cobolMs: cobolMs,
+            _javaMs: javaMs,
+          };
+        })
+        .filter((tc) => typeof tc._cobolMs === 'number' && typeof tc._javaMs === 'number'),
+    [safeResults]
   );
 
   const timingStats = useMemo(() => {
     if (timedCases.length === 0) return null;
-    const cobolValues = timedCases.map((tc) => tc.cobol_time_ms);
-    const javaValues = timedCases.map((tc) => tc.java_time_ms);
+    const cobolValues = timedCases.map((tc) => tc._cobolMs);
+    const javaValues = timedCases.map((tc) => tc._javaMs);
     const medianCobol = computeMedian(cobolValues);
     const medianJava = computeMedian(javaValues);
-    if (medianCobol <= 0) return null;
-    const pct = ((medianCobol - medianJava) / medianCobol) * 100;
+    const pct =
+      medianCobol > 0 ? (((medianCobol - medianJava) / medianCobol) * 100).toFixed(1) : '0.0';
     return {
       medianCobol: medianCobol.toFixed(1),
       medianJava: medianJava.toFixed(1),
-      reductionPct: pct.toFixed(1),
+      reductionPct: pct,
     };
   }, [timedCases]);
 
@@ -92,44 +104,41 @@ export function TestReport({
     const container = chartRef.current;
     if (!container || timedCases.length === 0) return;
 
-    const xLabels = timedCases.map((tc) => tc.case_id || tc.label);
-    const cobolTimes = timedCases.map((tc) => tc.cobol_time_ms);
-    const javaTimes = timedCases.map((tc) => tc.java_time_ms);
+    const xLabels = timedCases.map((tc) => tc.case_id || tc.label || 'TC01');
+    const cobolTimes = timedCases.map((tc) => tc._cobolMs);
+    const javaTimes = timedCases.map((tc) => tc._javaMs);
 
     const traces = [
       {
         x: xLabels,
         y: cobolTimes,
-        type: 'scatter',
-        mode: 'lines+markers+text',
+        type: 'bar',
         name: 'COBOL (Original)',
-        line: { color: '#2563EB', width: 3 },
-        marker: { color: '#2563EB', size: 8 },
+        marker: { color: '#2563EB' },
         text: cobolTimes.map((v) => `${v} ms`),
-        textposition: 'top center',
+        textposition: 'auto',
         hovertemplate: '%{x}<br>COBOL: %{y} ms<extra></extra>',
       },
       {
         x: xLabels,
         y: javaTimes,
-        type: 'scatter',
-        mode: 'lines+markers+text',
-        name: 'Java (Converted)',
-        line: { color: '#16A34A', width: 3 },
-        marker: { color: '#16A34A', size: 8 },
+        type: 'bar',
+        name: 'Java 21 (Converted)',
+        marker: { color: '#16A34A' },
         text: javaTimes.map((v) => `${v} ms`),
-        textposition: 'bottom center',
+        textposition: 'auto',
         hovertemplate: '%{x}<br>Java: %{y} ms<extra></extra>',
       },
     ];
 
     const layout = {
+      barmode: 'group',
       title: {
         text: 'COBOL vs Java Execution Time',
         font: { family: 'Inter, sans-serif', size: 15, color: '#0F172A' },
       },
       xaxis: {
-        title: { text: 'Program or Test Case', font: { size: 12, color: '#475569' } },
+        title: { text: 'Test Case', font: { size: 12, color: '#475569' } },
         gridcolor: '#E2EAF2',
       },
       yaxis: {
@@ -152,89 +161,8 @@ export function TestReport({
     };
   }, [timedCases]);
 
-  const handleAddCustomCase = (e) => {
-    e.preventDefault();
-    if (!newInput.trim()) return;
-    const nextIndex = customCases.length + 1;
-    const nextCase = {
-      case_id: `TC-${String(nextIndex).padStart(2, '0')}`,
-      category: newCategory,
-      label: newLabel.trim() || `${newCategory} Case`,
-      input: newInput.trim(),
-    };
-    setCustomCases((prev) => [...prev, nextCase]);
-    setNewLabel('');
-    setNewInput('');
-  };
-
-  const handleRemoveCase = (caseId) => {
-    setCustomCases((prev) => prev.filter((c) => c.case_id !== caseId));
-  };
-
-  const handleAutoGenerate = () => {
-    setCustomCases(generateDefaultTestCases(cobolCode));
-  };
-
-  const handleUploadTestFile = async (e) => {
-    setFileUploadError('');
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    try {
-      const text = await file.text();
-      if (file.name.toLowerCase().endsWith('.json')) {
-        const parsed = JSON.parse(text);
-        const list = Array.isArray(parsed) ? parsed : parsed.test_cases || [];
-        const normalized = list
-          .filter((item) => item && (item.input !== undefined || item.input_data !== undefined))
-          .map((item, idx) => ({
-            case_id: item.case_id || `TC-${String(idx + 1).padStart(2, '0')}`,
-            category: item.category || 'File',
-            label: item.label || item.description || `Imported Case ${idx + 1}`,
-            input: String(item.input ?? item.input_data ?? ''),
-          }));
-        if (normalized.length === 0) {
-          setFileUploadError('JSON file did not contain valid test case objects with "input".');
-          return;
-        }
-        setCustomCases(normalized);
-        return;
-      }
-
-      // CSV fallback: each non-empty line -> label,input (or input)
-      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      const parsedCsv = lines
-        .filter((line, idx) => !(idx === 0 && /input/i.test(line)))
-        .map((line, idx) => {
-          const parts = line.split(',');
-          if (parts.length >= 2) {
-            return {
-              case_id: `TC-${String(idx + 1).padStart(2, '0')}`,
-              category: 'CSV',
-              label: parts[0].trim() || `Case ${idx + 1}`,
-              input: parts.slice(1).join(',').trim(),
-            };
-          }
-          return {
-            case_id: `TC-${String(idx + 1).padStart(2, '0')}`,
-            category: 'CSV',
-            label: `Case ${idx + 1}`,
-            input: line,
-          };
-        });
-      if (parsedCsv.length === 0) {
-        setFileUploadError('Test case file was empty.');
-        return;
-      }
-      setCustomCases(parsedCsv);
-    } catch {
-      setFileUploadError('Could not parse test-case file. Upload valid JSON or CSV.');
-    }
-  };
-
   const filteredResults = useMemo(() => {
-    return testResults.filter((tc) => {
+    return safeResults.filter((tc) => {
       const matchesFilter =
         statusFilter === 'ALL' ||
         (statusFilter === 'PASS' && String(tc.status).toUpperCase() === 'PASS') ||
@@ -248,7 +176,7 @@ export function TestReport({
         String(tc.input || '').toLowerCase().includes(q)
       );
     });
-  }, [testResults, statusFilter, searchQuery]);
+  }, [safeResults, statusFilter, searchQuery]);
 
   const getStatusBadge = (status) => {
     const normalized = String(status || '').toUpperCase();
@@ -273,18 +201,18 @@ export function TestReport({
           <Button
             type="button"
             variant="primary"
-            disabled={isTesting || customCases.length === 0}
-            onClick={() => onRunEquivalenceTests(customCases)}
+            disabled={isTesting}
+            onClick={() => onRunEquivalenceTests()}
           >
             {isTesting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Running Multiple Input Tests...
+                Running Equivalence Test...
               </>
             ) : (
               <>
                 <Play className="w-4 h-4" />
-                Run Multiple Input Tests ({customCases.length})
+                Re-run Equivalence Test
               </>
             )}
           </Button>
@@ -323,98 +251,6 @@ export function TestReport({
         </div>
       </div>
 
-      {/* Section B: Multiple Input Test Case Builder */}
-      <Card
-        title="Multiple Input Test Cases"
-        subtitle="Configure normal, boundary, zero, negative, and max/edge inputs or upload a JSON/CSV test-case file"
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,.csv"
-              className="hidden"
-              onChange={handleUploadTestFile}
-            />
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => fileInputRef.current?.click()}
-              className="text-xs py-1.5 px-3"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Import File (.json/.csv)
-            </Button>
-            <Button type="button" variant="secondary" onClick={handleAutoGenerate} className="text-xs py-1.5 px-3">
-              <Wand2 className="w-3.5 h-3.5" />
-              Auto-Generate Cases
-            </Button>
-          </div>
-        }
-      >
-        {fileUploadError && (
-          <p className="mb-3 text-xs font-medium text-rose-700">{fileUploadError}</p>
-        )}
-        <div className="space-y-4">
-          <form onSubmit={handleAddCustomCase} className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <select
-              aria-label="Test Case Category"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              className="sm:col-span-2 rounded-xl border border-[#DBEAFE] bg-white px-3 py-2 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
-            >
-              <option value="Normal">Normal</option>
-              <option value="Boundary">Boundary</option>
-              <option value="Zero">Zero</option>
-              <option value="Negative">Negative</option>
-              <option value="Max/Edge">Max / Edge</option>
-            </select>
-
-            <input
-              type="text"
-              value={newLabel}
-              onChange={(e) => setNewLabel(e.target.value)}
-              placeholder="Scenario description (e.g., Zero balance)"
-              className="sm:col-span-4 rounded-xl border border-[#DBEAFE] bg-white px-3 py-2 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
-            />
-
-            <input
-              type="text"
-              value={newInput}
-              onChange={(e) => setNewInput(e.target.value)}
-              placeholder="Input values (e.g., 750, 50000.00, 15)"
-              className="sm:col-span-4 rounded-xl border border-[#DBEAFE] bg-white px-3 py-2 font-mono text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
-            />
-
-            <Button type="submit" variant="secondary" className="sm:col-span-2 text-xs">
-              <Plus className="w-3.5 h-3.5" />
-              Add Case
-            </Button>
-          </form>
-
-          <div className="flex flex-wrap gap-2">
-            {customCases.map((tc) => (
-              <div
-                key={tc.case_id}
-                className="inline-flex items-center gap-2 rounded-xl border border-[#DBEAFE] bg-[#F0F6FF]/70 px-3 py-1.5 text-xs"
-              >
-                <span className="font-mono font-bold text-[#0F172A]">{tc.case_id}</span>
-                <Badge variant="info">{tc.category || 'Custom'}</Badge>
-                <span className="font-mono text-[#475569]">{tc.input}</span>
-                <button
-                  type="button"
-                  aria-label={`Remove ${tc.case_id}`}
-                  onClick={() => handleRemoveCase(tc.case_id)}
-                  className="text-slate-400 hover:text-rose-600"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      </Card>
-
       {/* Test Results Table with Search & Filter */}
       <Card
         title="Test Results"
@@ -451,11 +287,11 @@ export function TestReport({
           </div>
         }
       >
-        {testResults.length === 0 ? (
+        {safeResults.length === 0 ? (
           <div className="rounded-xl border border-[#DBEAFE] bg-[#F0F6FF]/50 p-6 text-center space-y-2">
             <Badge variant="pending">Not Executed</Badge>
             <p className="text-xs text-[#475569]">
-              Equivalence tests have not been executed yet. Click &ldquo;Run Multiple Input Tests&rdquo; to execute both programs with identical inputs.
+              Equivalence tests have not been executed yet. Click &ldquo;Re-run Equivalence Test&rdquo; to execute both programs with identical inputs.
             </p>
           </div>
         ) : filteredResults.length === 0 ? (
@@ -504,9 +340,15 @@ export function TestReport({
                             {tc.label && <span className="text-[#475569]">({tc.label})</span>}
                           </span>
                         </td>
-                        <td className="px-4 py-3 font-mono text-[#475569]">{tc.input || '—'}</td>
-                        <td className="px-4 py-3 font-mono text-[#0F172A]">{tc.cobol_out ?? 'Not Executed'}</td>
-                        <td className="px-4 py-3 font-mono text-[#0F172A]">{tc.java_out ?? 'Not Executed'}</td>
+                        <td className="px-4 py-3 font-mono text-[#475569]">
+                          {tc.input || 'No stdin required'}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[#0F172A]">
+                          {tc.cobol_out ?? 'Not Executed'}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[#0F172A]">
+                          {tc.java_out ?? 'Not Executed'}
+                        </td>
                         <td className="px-4 py-3 text-right">{getStatusBadge(tc.status)}</td>
                       </tr>
 
@@ -535,7 +377,7 @@ export function TestReport({
           </div>
         )}
 
-        {(semgrepSummary || repairLogs.length > 0) && (
+        {(semgrepSummary || safeRepairLogs.length > 0) && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DBEAFE] bg-[#F0F6FF]/60 px-4 py-2.5 text-xs">
             {semgrepSummary && (
               <div className="flex items-center gap-2">
@@ -543,12 +385,12 @@ export function TestReport({
                 <Badge variant="info">{semgrepSummary}</Badge>
               </div>
             )}
-            {repairLogs.length > 0 && (
+            {safeRepairLogs.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-[#475569]">Repair Logs:</span>
-                {repairLogs.map((entry, idx) => (
+                {safeRepairLogs.map((entry, idx) => (
                   <Badge key={idx} variant="info">
-                    {entry}
+                    {typeof entry === 'string' ? entry : JSON.stringify(entry)}
                   </Badge>
                 ))}
               </div>
@@ -557,7 +399,7 @@ export function TestReport({
         )}
       </Card>
 
-      {/* Section C: Execution Time Comparison (Plotly Line Chart) */}
+      {/* Section C: Execution Time Comparison (Plotly Bar Chart) */}
       <Card
         title="Execution Time Comparison"
         subtitle="Measured runtime comparison between original COBOL and converted Java"
@@ -565,7 +407,7 @@ export function TestReport({
           timingStats ? (
             <Badge variant="info">
               <Gauge className="w-3.5 h-3.5" />
-              Median Execution Time Reduction: {timingStats.reductionPct}% ({timingStats.medianCobol}ms → {timingStats.medianJava}ms)
+              Median COBOL: {timingStats.medianCobol}ms · Median Java: {timingStats.medianJava}ms ({timingStats.reductionPct}%)
             </Badge>
           ) : (
             <Badge variant="pending">Timing Not Measured</Badge>

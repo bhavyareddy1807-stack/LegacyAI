@@ -135,7 +135,6 @@ async def review_endpoint(req: StageRequest) -> UnifiedResponse:
         java_code=java_code,
         cache_payload={
             "cobol_code": cobol_code,
-            "extracted_rules": req.extracted_rules or [],
             "java_code": java_code,
         },
     )

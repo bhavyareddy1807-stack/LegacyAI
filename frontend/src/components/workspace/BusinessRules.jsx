@@ -78,7 +78,7 @@ export function BusinessRules({
             </p>
           ) : (
             <ul className="space-y-2">
-              {rules.map((rule) => {
+              {(Array.isArray(rules) ? rules : []).map((rule) => {
                 const isActive = activeTrace?.ruleId === rule.id;
                 const lineRange = Array.isArray(rule.cobol_lines)
                   ? `Lines ${rule.cobol_lines[0]}–${rule.cobol_lines[1] ?? rule.cobol_lines[0]}`

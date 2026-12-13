@@ -103,6 +103,17 @@ class _CacheEntry:
     created_at: float
 
 
+_REVIEW_RESULT_CACHE: Dict[str, UnifiedResponse] = {}
+_REVIEW_CACHE_MAX_ENTRIES = 32
+_REVIEW_CACHE_LOCK = threading.Lock()
+
+
+def clear_review_cache() -> None:
+    """Clear the in-memory review result cache."""
+    with _REVIEW_CACHE_LOCK:
+        _REVIEW_RESULT_CACHE.clear()
+
+
 class AgentCache:
     """Thread-safe content-addressed cache keyed by (agent_name, model, sha256(payload))."""
 
@@ -161,6 +172,7 @@ class AgentCache:
     def clear(self) -> None:
         with self._lock:
             self._store.clear()
+        clear_review_cache()
 
     def size(self) -> int:
         with self._lock:

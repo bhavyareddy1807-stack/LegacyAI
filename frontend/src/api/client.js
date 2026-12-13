@@ -21,27 +21,18 @@ export const apiClient = axios.create({
   },
 });
 
-const REQUIRED_UNIFIED_KEYS = ['success', 'stage', 'status', 'data', 'traceability'];
-
-/**
- * Validates that a backend payload matches the frozen UnifiedResponse envelope.
- */
 export function validateUnifiedResponse(payload, expectedStage) {
   if (!payload || typeof payload !== 'object') {
     throw new Error(`Invalid ${expectedStage} response: expected JSON object`);
   }
-  for (const key of REQUIRED_UNIFIED_KEYS) {
-    if (!(key in payload)) {
-      throw new Error(`Invalid ${expectedStage} response: missing required field "${key}"`);
-    }
-  }
-  if (!Array.isArray(payload.traceability)) {
-    throw new Error(`Invalid ${expectedStage} response: "traceability" must be an array`);
-  }
   return {
-    errors: [],
-    warnings: [],
-    ...payload,
+    success: Boolean(payload.success),
+    stage: payload.stage || expectedStage,
+    status: payload.status || (payload.success ? 'completed' : 'failed'),
+    data: payload.data && typeof payload.data === 'object' ? payload.data : {},
+    errors: Array.isArray(payload.errors) ? payload.errors : [],
+    warnings: Array.isArray(payload.warnings) ? payload.warnings : [],
+    traceability: Array.isArray(payload.traceability) ? payload.traceability : [],
   };
 }
 

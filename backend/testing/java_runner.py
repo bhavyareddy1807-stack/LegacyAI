@@ -78,25 +78,33 @@ def extract_class_name(java_source: str, default: str = "Main") -> str:
     return default
 
 
-def run_java(
+def compile_java(
     java_source: str,
-    stdin_data: str = "",
     class_name: str | None = None,
-) -> JavaRunResult:
-    """Compile and run a single-file Java 21 program in `workspace_temp/`."""
+) -> tuple[Path | None, str, JavaRunResult | None]:
+    """Compile a single-file Java 21 program into a temporary directory.
+
+    Returns `(class_dir, resolved_class, None)` on success, or
+    `(None, resolved_class, failure_result)` on compilation failure.
+    Caller is responsible for removing `class_dir` when finished.
+    """
     resolved_class = class_name or extract_class_name(java_source)
     javac_bin = _find_jdk_tool("javac")
     java_bin = _find_jdk_tool("java")
 
     if not javac_bin or not java_bin:
-        return JavaRunResult(
-            success=False,
-            stdout="",
-            stderr="JDK javac/java executable not found.",
-            returncode=1,
-            class_name=resolved_class,
-            stage="compile",
-            error="JDK javac/java executable not found.",
+        return (
+            None,
+            resolved_class,
+            JavaRunResult(
+                success=False,
+                stdout="",
+                stderr="JDK javac/java executable not found.",
+                returncode=1,
+                class_name=resolved_class,
+                stage="compile",
+                error="JDK javac/java executable not found.",
+            ),
         )
 
     run_dir = WORKSPACE_TEMP_DIR / f"java_{uuid.uuid4().hex[:8]}"
@@ -105,9 +113,8 @@ def run_java(
 
     try:
         source_file.write_text(java_source, encoding="utf-8")
-
         compile_proc = subprocess.run(
-            [javac_bin, str(source_file)],
+            [javac_bin, "-J-XX:TieredStopAtLevel=1", str(source_file)],
             capture_output=True,
             text=True,
             timeout=SUBPROCESS_TIMEOUT_SECONDS,
@@ -119,18 +126,61 @@ def run_java(
                 or compile_proc.stdout.strip()
                 or "Java compilation failed"
             )
-            return JavaRunResult(
+            shutil.rmtree(run_dir, ignore_errors=True)
+            return (
+                None,
+                resolved_class,
+                JavaRunResult(
+                    success=False,
+                    stdout=(compile_proc.stdout or "")[:4000],
+                    stderr=(compile_proc.stderr or "")[:4000],
+                    returncode=compile_proc.returncode,
+                    class_name=resolved_class,
+                    stage="compile",
+                    error=err_msg[:4000],
+                ),
+            )
+        return run_dir, resolved_class, None
+    except subprocess.TimeoutExpired:
+        shutil.rmtree(run_dir, ignore_errors=True)
+        return (
+            None,
+            resolved_class,
+            JavaRunResult(
                 success=False,
-                stdout=(compile_proc.stdout or "")[:4000],
-                stderr=(compile_proc.stderr or "")[:4000],
-                returncode=compile_proc.returncode,
+                stdout="",
+                stderr="Java execution timed out after 10 seconds.",
+                returncode=-1,
                 class_name=resolved_class,
                 stage="compile",
-                error=err_msg[:4000],
-            )
+                error="Java execution timed out after 10 seconds.",
+            ),
+        )
+    except Exception:
+        shutil.rmtree(run_dir, ignore_errors=True)
+        raise
 
+
+def run_compiled_java(
+    class_dir: Path,
+    class_name: str,
+    stdin_data: str = "",
+) -> JavaRunResult:
+    """Execute a pre-compiled Java class from `class_dir` with `stdin_data`."""
+    java_bin = _find_jdk_tool("java")
+    if not java_bin:
+        return JavaRunResult(
+            success=False,
+            stdout="",
+            stderr="JDK javac/java executable not found.",
+            returncode=1,
+            class_name=class_name,
+            stage="run",
+            error="JDK javac/java executable not found.",
+        )
+    try:
         run_proc = subprocess.run(
-            [java_bin, "-cp", str(run_dir), resolved_class],
+            [java_bin, "-XX:TieredStopAtLevel=1", "-cp", str(class_dir), class_name],
             input=stdin_data,
             capture_output=True,
             text=True,
@@ -142,22 +192,49 @@ def run_java(
             stdout=(run_proc.stdout or "")[:4000],
             stderr=(run_proc.stderr or "")[:4000],
             returncode=run_proc.returncode,
-            class_name=resolved_class,
+            class_name=class_name,
             stage="run",
             error=None
             if run_proc.returncode == 0
             else ((run_proc.stderr or "").strip()[:4000] or "Java runtime error"),
         )
-    except subprocess.TimeoutExpired as exc:
-        stage = "compile" if "javac" in str(exc.cmd) else "run"
+    except subprocess.TimeoutExpired:
         return JavaRunResult(
             success=False,
             stdout="",
             stderr="Java execution timed out after 10 seconds.",
             returncode=-1,
-            class_name=resolved_class,
-            stage=stage,
+            class_name=class_name,
+            stage="run",
             error="Java execution timed out after 10 seconds.",
         )
+
+
+def run_java(
+    java_source: str,
+    stdin_data: str = "",
+    class_name: str | None = None,
+) -> JavaRunResult:
+    """Compile and run a single-file Java 21 program in `workspace_temp/`."""
+    class_dir, resolved_class, compile_err = compile_java(
+        java_source=java_source,
+        class_name=class_name,
+    )
+    if compile_err is not None or class_dir is None:
+        return compile_err or JavaRunResult(
+            success=False,
+            stdout="",
+            stderr="Java compilation failed",
+            returncode=1,
+            class_name=resolved_class,
+            stage="compile",
+            error="Java compilation failed",
+        )
+    try:
+        return run_compiled_java(
+            class_dir=class_dir,
+            class_name=resolved_class,
+            stdin_data=stdin_data,
+        )
     finally:
-        shutil.rmtree(run_dir, ignore_errors=True)
+        shutil.rmtree(class_dir, ignore_errors=True)

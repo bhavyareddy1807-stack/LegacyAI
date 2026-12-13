@@ -10,6 +10,7 @@ import CodeDiffViewer from './components/workspace/CodeDiffViewer';
 import TestReport from './components/workspace/TestReport';
 import MigrationReport from './components/workspace/MigrationReport';
 import { Alert } from './components/ui/Alert';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 
 const HISTORY_STORAGE_KEY = 'legacyai_migration_history';
 
@@ -59,6 +60,7 @@ export default function App() {
     isRunning,
     isTesting,
     processingStatuses,
+    stepDurations,
     pipelineData,
     activeTrace,
     setActiveTrace,
@@ -158,20 +160,18 @@ export default function App() {
     setPublicPage('landing');
   };
 
-  const {
-    cobolCode = '',
-    javaCode = '',
-    rules = [],
-    findings = [],
-    unsupportedConstructs = [],
-    testResults = [],
-    testsExecuted = false,
-    traceability = [],
-    warnings = [],
-    errors = [],
-    semgrepSummary = '',
-    repairLogs = [],
-  } = pipelineData;
+  const cobolCode = typeof pipelineData?.cobolCode === "string" ? pipelineData.cobolCode : "";
+  const javaCode = typeof pipelineData?.javaCode === "string" ? pipelineData.javaCode : "";
+  const rules = Array.isArray(pipelineData?.rules) ? pipelineData.rules : [];
+  const findings = Array.isArray(pipelineData?.findings) ? pipelineData.findings : [];
+  const unsupportedConstructs = Array.isArray(pipelineData?.unsupportedConstructs) ? pipelineData.unsupportedConstructs : [];
+  const testResults = Array.isArray(pipelineData?.testResults) ? pipelineData.testResults : [];
+  const testsExecuted = Boolean(pipelineData?.testsExecuted);
+  const traceability = Array.isArray(pipelineData?.traceability) ? pipelineData.traceability : [];
+  const warnings = Array.isArray(pipelineData?.warnings) ? pipelineData.warnings : [];
+  const errors = Array.isArray(pipelineData?.errors) ? pipelineData.errors : [];
+  const semgrepSummary = pipelineData?.semgrepSummary || "";
+  const repairLogs = Array.isArray(pipelineData?.repairLogs) ? pipelineData.repairLogs : [];
 
   return (
     <div className="min-h-screen bg-[#F0F6FF] text-[#0F172A] flex flex-col lg:flex-row">
@@ -183,12 +183,18 @@ export default function App() {
       />
 
       <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-10 py-8 space-y-8 transition-opacity duration-200 motion-reduce:transition-none">
+        <ErrorBoundary onReset={() => setCurrentView('upload')}>
         {currentView !== 'processing' && errors.length > 0 && (
           <Alert variant="error" title="Backend Execution Error">
             <ul className="list-disc pl-4 space-y-0.5">
-              {errors.map((err, idx) => (
-                <li key={idx}>{err}</li>
-              ))}
+              {errors.map((err, idx) => {
+                const text = typeof err === 'string' ? err : JSON.stringify(err ?? '');
+                return (
+                  <li key={idx}>
+                    {text.length > 400 ? `${text.slice(0, 400)}...` : text}
+                  </li>
+                );
+              })}
             </ul>
           </Alert>
         )}
@@ -197,7 +203,7 @@ export default function App() {
           <Alert variant="warning" title="Migration Warnings">
             <ul className="list-disc pl-4 space-y-0.5">
               {warnings.map((warn, idx) => (
-                <li key={idx}>{warn}</li>
+                <li key={idx}>{typeof warn === 'string' ? warn : JSON.stringify(warn ?? '')}</li>
               ))}
             </ul>
           </Alert>
@@ -218,7 +224,9 @@ export default function App() {
 
         {currentView === 'processing' && (
           <MigrationProcessing
+            fileName={cobolFileName}
             processingStatuses={processingStatuses}
+            stepDurations={stepDurations}
             isRunning={isRunning}
             errors={errors}
             warnings={warnings}
@@ -287,6 +295,7 @@ export default function App() {
             }}
           />
         )}
+        </ErrorBoundary>
       </main>
     </div>
   );

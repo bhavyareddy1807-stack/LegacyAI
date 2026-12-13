@@ -116,6 +116,38 @@ def compile_cobol(cobol_source: str, work_dir: Path) -> tuple[Path | None, str |
     return binary_file, None
 
 
+def run_compiled_cobol(binary_file: Path, stdin_data: str = "") -> CobolRunResult:
+    """Execute a pre-compiled GnuCOBOL binary with `stdin_data`."""
+    try:
+        proc = subprocess.run(
+            [str(binary_file)],
+            input=stdin_data,
+            capture_output=True,
+            text=True,
+            timeout=SUBPROCESS_TIMEOUT_SECONDS,
+            shell=False,
+        )
+        return CobolRunResult(
+            success=proc.returncode == 0,
+            stdout=(proc.stdout or "")[:4000],
+            stderr=(proc.stderr or "")[:4000],
+            returncode=proc.returncode,
+            mode="cobc",
+            error=None
+            if proc.returncode == 0
+            else (proc.stderr or "").strip()[:4000] or "COBOL runtime error",
+        )
+    except subprocess.TimeoutExpired:
+        return CobolRunResult(
+            success=False,
+            stdout="",
+            stderr="Execution timed out after 10 seconds.",
+            returncode=-1,
+            mode="cobc",
+            error="Execution timed out after 10 seconds.",
+        )
+
+
 def run_cobol(
     cobol_source: str,
     stdin_data: str = "",

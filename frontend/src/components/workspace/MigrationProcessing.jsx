@@ -33,24 +33,29 @@ export function MigrationProcessing({
   onGoToComparison = () => {},
   hasJavaCode = false,
 }) {
+  const safeErrors = Array.isArray(errors) ? errors : [];
+  const safeWarnings = Array.isArray(warnings) ? warnings : [];
+  const safeStatuses = processingStatuses && typeof processingStatuses === 'object' ? processingStatuses : {};
+  const toSafeText = (val) => (typeof val === 'string' ? val : JSON.stringify(val ?? ''));
+
   const completedCount = PROCESSING_STEPS.filter(
-    (s) => processingStatuses[s.id] === 'completed'
+    (s) => safeStatuses[s.id] === 'completed'
   ).length;
   const inProgressCount = PROCESSING_STEPS.filter(
-    (s) => processingStatuses[s.id] === 'running'
+    (s) => safeStatuses[s.id] === 'running'
   ).length;
   const pendingCount = PROCESSING_STEPS.filter(
-    (s) => (processingStatuses[s.id] || 'pending') === 'pending'
+    (s) => (safeStatuses[s.id] || 'pending') === 'pending'
   ).length;
   const progressPercent = Math.round((completedCount / PROCESSING_STEPS.length) * 100);
 
   const activeStepObj = PROCESSING_STEPS.find(
-    (s) => processingStatuses[s.id] === 'running'
+    (s) => safeStatuses[s.id] === 'running'
   );
-  const currentActivityMessage = errors.length > 0
+  const currentActivityMessage = safeErrors.length > 0
     ? 'Pipeline halted due to an execution error.'
     : activeStepObj
-      ? activeStepObj.description
+      ? activeStepObj.description || activeStepObj.label
       : completedCount === PROCESSING_STEPS.length
         ? 'All pipeline stages completed.'
         : 'Ready to start migration.';
@@ -66,21 +71,26 @@ export function MigrationProcessing({
         </p>
       </div>
 
-      {errors.length > 0 && (
+      {safeErrors.length > 0 && (
         <Alert variant="error" title="Backend Execution Error">
           <ul className="list-disc pl-4 space-y-1">
-            {errors.map((err, idx) => (
-              <li key={idx}>{err}</li>
-            ))}
+            {safeErrors.map((err, idx) => {
+              const text = toSafeText(err);
+              return (
+                <li key={idx}>
+                  {text.length > 400 ? `${text.slice(0, 400)}...` : text}
+                </li>
+              );
+            })}
           </ul>
         </Alert>
       )}
 
-      {warnings.length > 0 && (
+      {safeWarnings.length > 0 && (
         <Alert variant="warning" title="Analysis Warnings">
           <ul className="list-disc pl-4 space-y-1">
-            {warnings.map((warn, idx) => (
-              <li key={idx}>{warn}</li>
+            {safeWarnings.map((warn, idx) => (
+              <li key={idx}>{toSafeText(warn)}</li>
             ))}
           </ul>
         </Alert>

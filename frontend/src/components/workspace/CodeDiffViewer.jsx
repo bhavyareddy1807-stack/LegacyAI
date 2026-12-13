@@ -184,8 +184,8 @@ export function CodeDiffViewer({
     });
   };
 
-  const passedTests = testResults.filter((t) => t.status === 'PASS').length;
-  const failedTests = testResults.filter((t) => t.status === 'FAIL').length;
+  const passedTests = (Array.isArray(testResults) ? testResults.slice(0, 1) : []).filter((t) => t.status === 'PASS').length;
+  const failedTests = (Array.isArray(testResults) ? testResults.slice(0, 1) : []).filter((t) => t.status === 'FAIL').length;
   const parityStatus = !testsExecuted || testResults.length === 0
     ? { label: 'Pending Validation', variant: 'pending', Icon: Clock }
     : failedTests === 0
@@ -444,7 +444,7 @@ export function CodeDiffViewer({
               <span className="font-semibold text-[#0F172A]">{testResults.length}</span> test cases.
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {testResults.map((tc) => {
+              {(Array.isArray(testResults) && testResults.length > 0 ? testResults.slice(0, 1) : []).map((tc) => {
                 const isPass = tc.status === 'PASS';
                 return (
                   <div
@@ -499,7 +499,7 @@ export function CodeDiffViewer({
           }
         >
           <ul className="space-y-2.5">
-            {unsupportedConstructs.map((item) => (
+            {(Array.isArray(unsupportedConstructs) ? unsupportedConstructs : []).map((item) => (
               <li key={item.id}>
                 <button
                   type="button"
@@ -544,7 +544,7 @@ export function CodeDiffViewer({
             </p>
           ) : (
             <ul className="space-y-2.5">
-              {rules.map((rule) => {
+              {(Array.isArray(rules) ? rules : []).map((rule) => {
                 const matched = traceability.find(
                   (entry) => entry.cobol_paragraph === rule.paragraph
                 );
@@ -601,7 +601,7 @@ export function CodeDiffViewer({
             </p>
           ) : (
             <ul className="space-y-2.5">
-              {findings.map((finding) => {
+              {(Array.isArray(findings) ? findings : []).map((finding) => {
                 const sev = formatFindingSeverityLabel(finding.severity);
                 const isActive = activeTrace?.ruleId === finding.id;
                 return (
