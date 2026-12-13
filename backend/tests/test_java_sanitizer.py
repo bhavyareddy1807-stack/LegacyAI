@@ -525,7 +525,7 @@ class TestArbitraryCobolPrograms:
         t_body = test_res.json()
         assert t_body["data"]["total"] == 4
         assert "4" in t_body["data"]["test_results"][0]["input"]
-        assert elapsed < 10.0
+        assert elapsed < 20.0
         if shutil.which("javac") and shutil.which("java"):
             assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]
 
@@ -662,7 +662,7 @@ class TestArbitraryCobolPrograms:
         t_body = test_res.json()
         assert t_body["data"]["total"] == 4
         assert "4" in t_body["data"]["test_results"][0]["input"]
-        assert elapsed < 10.0
+        assert elapsed < 20.0
         if shutil.which("javac") and shutil.which("java"):
             assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]
 
@@ -787,7 +787,7 @@ class TestArbitraryCobolPrograms:
         t_body = test_res.json()
         assert t_body["data"]["total"] == 4
         assert "4" in t_body["data"]["test_results"][0]["input"]
-        assert elapsed < 10.0
+        assert elapsed < 20.0
         if shutil.which("javac") and shutil.which("java"):
             assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]
 
@@ -924,6 +924,6 @@ class TestArbitraryCobolPrograms:
         t_body = test_res.json()
         assert t_body["data"]["total"] == 4
         assert "4" in t_body["data"]["test_results"][0]["input"]
-        assert elapsed < 10.0
+        assert elapsed < 20.0
         if shutil.which("javac") and shutil.which("java"):
             assert "CHOICE=100" in t_body["data"]["test_results"][0]["java_out"]

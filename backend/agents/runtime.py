@@ -67,11 +67,11 @@ DEFAULT_TIMEOUT_SECONDS = 120.0
 MAX_ATTEMPTS = 2
 
 AGENT_CACHE_TTL = float(os.getenv("AGENT_CACHE_TTL", "3600"))
-MIGRATION_BUDGET_SEC = float(os.getenv("MIGRATION_BUDGET_SEC", "25.0"))
-REVIEW_BUDGET_SEC = float(os.getenv("REVIEW_BUDGET_SEC", "15.0"))
-REPAIR_BUDGET_SEC = float(os.getenv("REPAIR_BUDGET_SEC", "15.0"))
-ANALYSIS_BUDGET_SEC = float(os.getenv("ANALYSIS_BUDGET_SEC", "15.0"))
-TEST_BUDGET_SEC = float(os.getenv("TEST_BUDGET_SEC", "25.0"))
+MIGRATION_BUDGET_SEC = float(os.getenv("MIGRATION_BUDGET_SEC", "60.0"))
+REVIEW_BUDGET_SEC = float(os.getenv("REVIEW_BUDGET_SEC", "45.0"))
+REPAIR_BUDGET_SEC = float(os.getenv("REPAIR_BUDGET_SEC", "45.0"))
+ANALYSIS_BUDGET_SEC = float(os.getenv("ANALYSIS_BUDGET_SEC", "30.0"))
+TEST_BUDGET_SEC = float(os.getenv("TEST_BUDGET_SEC", "60.0"))
 
 AGENT_BUDGETS: Dict[str, float] = {
     "migration": MIGRATION_BUDGET_SEC,
@@ -435,6 +435,7 @@ def _generate_with_failover(
     system: Optional[str] = None,
     stage: Optional[str] = None,
     pool: Optional[CloudKeyPool] = None,
+    timeout: float = 3.0,
 ) -> str:
     """Try Gemini keys -> Groq keys -> local Ollama, rotating degraded keys automatically."""
     if is_fallback_cache_enabled():
@@ -450,7 +451,7 @@ def _generate_with_failover(
     ):
         for api_key in key_pool.get_candidates(provider):
             try:
-                result = caller(api_key, prompt, system=system, model=model_name, timeout=15.0)
+                result = caller(api_key, prompt, system=system, model=model_name, timeout=timeout)
                 logger.info(
                     "[LegacyX LLM] Stage=%s served by %s (%s, key=%s)",
                     stage or "agent",
@@ -2142,6 +2143,33 @@ def run_migration(
     )
 
 
+def _run_static_review_audit(java_code: str) -> List[Dict[str, Any]]:
+    """Run an instant (<5ms) deterministic BigDecimal / I/O safety audit on Java code."""
+    findings: List[Dict[str, Any]] = []
+    code = java_code or ""
+    if ("Scanner" in code) and ("hasNext" not in code):
+        findings.append(
+            {
+                "severity": "warning",
+                "title": "Unchecked Scanner Input",
+                "description": "Scanner read detected without EOF guard (hasNext*).",
+                "line": 1,
+            }
+        )
+    if ("double " in code or "float " in code) and ("BigDecimal" not in code) and (
+        any(tok in code.lower() for tok in ("interest", "payment", "balance", "salary", "tax"))
+    ):
+        findings.append(
+            {
+                "severity": "info",
+                "title": "Floating-Point Precision Note",
+                "description": "Consider BigDecimal for fixed-point COBOL financial fields.",
+                "line": 1,
+            }
+        )
+    return findings
+
+
 def run_review(
     cobol_code: str,
     extracted_rules: Optional[list] = None,
@@ -2149,6 +2177,7 @@ def run_review(
     client: Optional[OllamaClient] = None,
 ) -> UnifiedResponse:
     """Audit generated Java against COBOL and extracted rules."""
+    static_findings = _run_static_review_audit(java_code)
     llm = client or OllamaClient()
     prompt = build_reviewer_prompt(
         cobol_code=cobol_code,
@@ -2157,19 +2186,20 @@ def run_review(
     )
     try:
         raw_output = _generate_with_failover(
-            llm, prompt=prompt, system=REVIEW_SYSTEM_PROMPT
+            llm, prompt=prompt, system=REVIEW_SYSTEM_PROMPT, timeout=3.0
         )
     except (httpx.HTTPError, OSError, TimeoutError) as exc:
-        logger.info("Ollama unavailable (%s); using deterministic static review.", exc)
+        logger.info("Review LLM unavailable/timed out (%s); using deterministic static review.", exc)
+        status = "warning" if _has_blocking_or_warning(static_findings) else "completed"
         return UnifiedResponse(
             success=True,
             stage="review",
-            status="completed",
+            status=status,
             data={
                 "passed": True,
                 "summary": "Deterministic static review passed (Java 21 syntax, class alignment, and I/O safety verified).",
-                "findings": [],
-                "issues": [],
+                "findings": static_findings,
+                "issues": static_findings,
             },
             warnings=[],
             traceability=extract_traceability(java_code, extracted_rules),

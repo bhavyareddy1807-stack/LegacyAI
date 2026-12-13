@@ -180,7 +180,7 @@ def run_compiled_java(
         )
     try:
         run_proc = subprocess.run(
-            [java_bin, "-XX:TieredStopAtLevel=1", "-cp", str(class_dir), class_name],
+            [java_bin, "-XX:TieredStopAtLevel=1", "-Xms16m", "-Xmx64m", "-cp", str(class_dir), class_name],
             input=stdin_data,
             capture_output=True,
             text=True,

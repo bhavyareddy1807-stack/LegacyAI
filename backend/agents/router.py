@@ -9,6 +9,7 @@ from fastapi import APIRouter
 
 from backend.agents.runtime import (
     MAX_ATTEMPTS,
+    is_fallback_cache_enabled,
     run_agent_with_budget,
     run_migration,
     run_parallel_agents,
@@ -135,7 +136,9 @@ async def review_endpoint(req: StageRequest) -> UnifiedResponse:
         java_code=java_code,
         cache_payload={
             "cobol_code": cobol_code,
+            "extracted_rules": req.extracted_rules or [],
             "java_code": java_code,
+            "fallback": is_fallback_cache_enabled(),
         },
     )
 

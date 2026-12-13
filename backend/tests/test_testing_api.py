@@ -155,6 +155,7 @@ def test_bounded_repair_callback_stops_at_max_attempts(monkeypatch):
 
 def test_semgrep_scanner_graceful_fallback_when_missing(monkeypatch):
     clear_semgrep_cache()
+    monkeypatch.setenv("ENABLE_SEMGREP_CLI", "1")
     monkeypatch.setattr("backend.testing.semgrep_scanner._find_semgrep", lambda: None)
     result = scan_java_code(VALID_LOAN_JAVA)
     assert result.findings == []
@@ -167,6 +168,7 @@ def test_semgrep_scanner_flags_timeout_and_sha256_cache(monkeypatch):
     import subprocess
 
     clear_semgrep_cache()
+    monkeypatch.setenv("ENABLE_SEMGREP_CLI", "1")
     calls = {"count": 0, "cmd": None, "timeout": None}
 
     monkeypatch.setattr("backend.testing.semgrep_scanner._find_semgrep", lambda: "semgrep")

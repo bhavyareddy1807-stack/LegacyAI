@@ -12,6 +12,7 @@ import {
 import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { computeCaseAccuracy, computeOutputAccuracy } from '../../utils/accuracy';
 
 function computeMedian(values) {
   if (!values.length) return 0;
@@ -45,6 +46,7 @@ export function TestReport({
     testsExecuted && totalCount > 0
       ? `${Math.round((passedCount / totalCount) * 100)}%`
       : 'Not Executed';
+  const outputAccuracy = computeOutputAccuracy(safeResults, testsExecuted);
 
   const overallStatus = isTesting
     ? { label: 'In Progress', variant: 'running' }
@@ -220,7 +222,7 @@ export function TestReport({
       </div>
 
       {/* Section A: Summary Cards */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-xl border border-[#DBEAFE] bg-white p-4 shadow-sm">
           <p className="text-xs font-medium text-[#475569]">Total Test Cases</p>
           <p className="mt-1 text-xl font-bold text-[#0F172A]">
@@ -242,6 +244,11 @@ export function TestReport({
         <div className="rounded-xl border border-[#DBEAFE] bg-white p-4 shadow-sm">
           <p className="text-xs font-medium text-[#475569]">Behavioural Equivalence</p>
           <p className="mt-1 text-xl font-bold text-[#2563EB]">{equivalencePercent}</p>
+        </div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-sm">
+          <p className="text-xs font-medium text-emerald-700">Output Accuracy</p>
+          <p className="mt-1 text-xl font-bold text-emerald-700">{outputAccuracy.label}</p>
+          <p className="mt-0.5 text-[11px] text-emerald-700/80">{outputAccuracy.subtext}</p>
         </div>
         <div className="rounded-xl border border-[#DBEAFE] bg-white p-4 shadow-sm">
           <p className="text-xs font-medium text-[#475569]">Overall Validation Status</p>
@@ -307,6 +314,7 @@ export function TestReport({
                   <th className="px-4 py-3 font-semibold">Input Data</th>
                   <th className="px-4 py-3 font-semibold">COBOL Output</th>
                   <th className="px-4 py-3 font-semibold">Java Output</th>
+                  <th className="px-4 py-3 text-center font-semibold">Output Accuracy</th>
                   <th className="px-4 py-3 text-right font-semibold">Comparison Result</th>
                 </tr>
               </thead>
@@ -349,12 +357,17 @@ export function TestReport({
                         <td className="px-4 py-3 font-mono text-[#0F172A]">
                           {tc.java_out ?? 'Not Executed'}
                         </td>
+                        <td className="px-4 py-3 text-center">
+                          <Badge variant={isFailed ? 'fail' : 'pass'}>
+                            {computeCaseAccuracy(tc)}
+                          </Badge>
+                        </td>
                         <td className="px-4 py-3 text-right">{getStatusBadge(tc.status)}</td>
                       </tr>
 
                       {isFailed && isExpanded && (
                         <tr key={`${tc.case_id}-diff`} className="bg-rose-50/80">
-                          <td colSpan={5} className="px-4 py-3">
+                          <td colSpan={6} className="px-4 py-3">
                             <div className="rounded-xl border border-rose-200 bg-white p-3.5 space-y-2 text-xs">
                               <div className="flex items-center gap-2 font-semibold text-rose-700">
                                 <AlertCircle className="w-4 h-4" />

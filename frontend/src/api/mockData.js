@@ -350,7 +350,7 @@ export const MOCK_RESPONSES = {
         {
           case_id: 'TC-03',
           label: 'Standard 680',
-          input: '680, 30000.00, 10',
+          input: '680, 90000.00, 10',
           cobol_out: 'PAYMENT=400.00',
           java_out: 'PAYMENT=400.00',
           cobol_time_ms: 41.0,

@@ -60,8 +60,37 @@ def _find_semgrep() -> str | None:
     return None
 
 
-def scan_java_code(java_code: str) -> SemgrepScanResult:
-    """Run `semgrep --config p/java --json --no-git-ignore --metrics=off` with SHA-256 cache."""
+def _run_builtin_static_scan(java_code: str) -> list[dict[str, Any]]:
+    """Instant (<2ms) built-in Python regex BigDecimal & security scanner."""
+    findings: list[dict[str, Any]] = []
+    code = java_code or ""
+    if "Runtime.getRuntime().exec" in code or "ProcessBuilder" in code:
+        findings.append(
+            {
+                "rule_id": "java.lang.security.command-injection",
+                "severity": "WARNING",
+                "message": "Potential command execution API detected.",
+                "line": 1,
+                "column": 1,
+            }
+        )
+    if ("double " in code or "float " in code) and "BigDecimal" not in code and any(
+        kw in code.lower() for kw in ("interest", "payment", "balance", "salary", "tax")
+    ):
+        findings.append(
+            {
+                "rule_id": "legacyx.java.bigdecimal-precision",
+                "severity": "INFO",
+                "message": "Consider BigDecimal for fixed-point COBOL financial arithmetic.",
+                "line": 1,
+                "column": 1,
+            }
+        )
+    return findings
+
+
+def scan_java_code(java_code: str, timeout: int = SEMGREP_TIMEOUT_SECONDS) -> SemgrepScanResult:
+    """Run instant static audit and optional Semgrep p/java scan (when ENABLE_SEMGREP_CLI=1)."""
     cache_key = hashlib.sha256((java_code or "").encode("utf-8")).hexdigest()
     with _CACHE_LOCK:
         cached = _SEMGREP_CACHE.get(cache_key)
@@ -70,6 +99,13 @@ def scan_java_code(java_code: str) -> SemgrepScanResult:
                 findings=list(cached.findings),
                 warnings=list(cached.warnings),
             )
+
+    builtin_findings = _run_builtin_static_scan(java_code)
+    if os.getenv("ENABLE_SEMGREP_CLI", "0").strip().lower() not in {"1", "true", "yes", "on"}:
+        res = SemgrepScanResult(findings=builtin_findings, warnings=[])
+        with _CACHE_LOCK:
+            _SEMGREP_CACHE[cache_key] = res
+        return res
 
     semgrep_bin = _find_semgrep()
     if not semgrep_bin:
@@ -93,11 +129,12 @@ def scan_java_code(java_code: str) -> SemgrepScanResult:
                 "--json",
                 "--no-git-ignore",
                 "--metrics=off",
+                "--quiet",
                 str(java_file),
             ],
             capture_output=True,
             text=True,
-            timeout=SEMGREP_TIMEOUT_SECONDS,
+            timeout=timeout,
             shell=False,
         )
     except subprocess.TimeoutExpired:

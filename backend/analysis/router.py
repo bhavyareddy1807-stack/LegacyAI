@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+import hashlib
 from pathlib import Path
+import threading
 from typing import Any, Dict, List
 
 from fastapi import APIRouter
@@ -20,6 +23,9 @@ from backend.schemas import (
 )
 
 router = APIRouter(prefix="/api", tags=["Analysis"])
+_ANALYSIS_CACHE: OrderedDict[str, UnifiedResponse] = OrderedDict()
+_ANALYSIS_CACHE_MAX = 32
+_ANALYSIS_CACHE_LOCK = threading.Lock()
 
 
 def _dedupe_messages(*message_lists: List[str]) -> List[str]:
@@ -146,6 +152,15 @@ def analyze_cobol(request: StageRequest) -> UnifiedResponse:
             traceability=[],
         )
 
+    cache_key = hashlib.sha256(
+        f"{repo_root}\0{request.file_name}\0{raw_cobol_code}".encode("utf-8")
+    ).hexdigest()
+    with _ANALYSIS_CACHE_LOCK:
+        cached_res = _ANALYSIS_CACHE.get(cache_key)
+        if cached_res is not None:
+            _ANALYSIS_CACHE.move_to_end(cache_key)
+            return cached_res.model_copy(deep=True)
+
     rules_result = extract_rules(parsed)
     graph_result = build_dependency_graph(parsed, extracted_rules=rules_result)
     risk_result = analyze_risks(parsed, dependency_graph=graph_result)
@@ -221,7 +236,7 @@ def analyze_cobol(request: StageRequest) -> UnifiedResponse:
         },
     }
 
-    return UnifiedResponse(
+    res = UnifiedResponse(
         success=True,
         stage="analysis",
         status=status,
@@ -230,3 +245,9 @@ def analyze_cobol(request: StageRequest) -> UnifiedResponse:
         warnings=warnings,
         traceability=traceability_items,
     )
+    with _ANALYSIS_CACHE_LOCK:
+        _ANALYSIS_CACHE[cache_key] = res.model_copy(deep=True)
+        _ANALYSIS_CACHE.move_to_end(cache_key)
+        if len(_ANALYSIS_CACHE) > _ANALYSIS_CACHE_MAX:
+            _ANALYSIS_CACHE.popitem(last=False)
+    return res

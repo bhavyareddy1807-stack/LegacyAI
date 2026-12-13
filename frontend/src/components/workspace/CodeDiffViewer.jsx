@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '../ui/Badge';
 import { Card } from '../ui/Card';
+import { computeCaseAccuracy, computeOutputAccuracy } from '../../utils/accuracy';
 
 export function isLineHighlighted(lineNumber, range) {
   if (!Array.isArray(range) || range.length === 0) return false;
@@ -192,6 +193,7 @@ export function CodeDiffViewer({
       ? { label: 'Exact Output Match', variant: 'pass', Icon: CheckCircle2 }
       : { label: `${failedTests} Mismatch(es) Detected`, variant: 'fail', Icon: AlertTriangle };
   const ParityIcon = parityStatus.Icon;
+  const outputAccuracy = computeOutputAccuracy(testResults, testsExecuted);
 
   const renderPane = (title, fileLabel, content, lines, activeRange, side, refsMap) => (
     <div className="flex flex-col overflow-hidden rounded-2xl border border-[#DBEAFE] bg-white shadow-sm">
@@ -427,10 +429,17 @@ export function CodeDiffViewer({
         title="Side-by-Side Execution Output Parity"
         subtitle="Original COBOL execution output compared against generated Java execution output"
         action={
-          <Badge variant={parityStatus.variant}>
-            <ParityIcon className="w-3.5 h-3.5" />
-            {parityStatus.label}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {testsExecuted && testResults.length > 0 && (
+              <Badge variant={failedTests === 0 ? 'pass' : 'warning'}>
+                Output Accuracy: {outputAccuracy.label}
+              </Badge>
+            )}
+            <Badge variant={parityStatus.variant}>
+              <ParityIcon className="w-3.5 h-3.5" />
+              {parityStatus.label}
+            </Badge>
+          </div>
         }
       >
         {!testsExecuted || testResults.length === 0 ? (
@@ -457,9 +466,14 @@ export function CodeDiffViewer({
                       <span className="font-mono font-bold text-[#0F172A]">
                         {tc.case_id} — {tc.label || 'Execution Case'}
                       </span>
-                      <Badge variant={isPass ? 'pass' : 'fail'}>
-                        {isPass ? 'Match' : 'Mismatch'}
-                      </Badge>
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant={isPass ? 'pass' : 'fail'}>
+                          Accuracy: {computeCaseAccuracy(tc)}
+                        </Badge>
+                        <Badge variant={isPass ? 'pass' : 'fail'}>
+                          {isPass ? 'Match' : 'Mismatch'}
+                        </Badge>
+                      </div>
                     </div>
                     <div className="font-mono text-[11px] text-[#475569]">
                       Input: {tc.input || '—'}

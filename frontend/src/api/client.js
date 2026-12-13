@@ -13,9 +13,27 @@ export const STAGE_ENDPOINTS = {
   publish: '/api/publish',
 };
 
+export const STAGE_TIMEOUTS = {
+  read: 90000,
+  discovery: 90000,
+  analyze: 90000,
+  extraction: 45000,
+  extract: 45000,
+  migration: 60000,
+  migrate: 60000,
+  generate: 60000,
+  review: 45000,
+  prepare: 45000,
+  testing: 60000,
+  test: 60000,
+  validate: 60000,
+  repair: 45000,
+  publish: 60000,
+};
+
 export const apiClient = axios.create({
   baseURL: DEFAULT_BASE_URL,
-  timeout: 20000,
+  timeout: 60000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -76,7 +94,6 @@ export async function runStage(stage, payload = {}, useMock = false) {
   }
 
   if (useMock) {
-    await new Promise((resolve) => setTimeout(resolve, 350));
     const mockPayload = MOCK_RESPONSES[stage];
     try {
       return validateUnifiedResponse(mockPayload, stage);
@@ -104,6 +121,7 @@ export async function runStage(stage, payload = {}, useMock = false) {
       requestBody.target_language = payload.target_language;
     }
 
+    apiClient.defaults.timeout = STAGE_TIMEOUTS[stage] ?? 60000;
     const response = await apiClient.post(endpoint, requestBody);
     return validateUnifiedResponse(response.data, stage);
   } catch (err) {
@@ -164,7 +182,7 @@ function buildFallbackGithubRepoResult(owner, repo) {
 
 export async function fetchGithubRawFile(owner, repo, branch, filePath) {
   const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${filePath}`;
-  const response = await axios.get(rawUrl, { timeout: 10000, responseType: 'text' });
+  const response = await axios.get(rawUrl, { timeout: 120000, responseType: 'text' });
   return typeof response.data === 'string' ? response.data : String(response.data ?? '');
 }
 
@@ -189,7 +207,7 @@ export async function fetchGithubRepoLegacyFiles(repoUrl) {
   for (const branch of branches) {
     try {
       const treeUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`;
-      const treeRes = await axios.get(treeUrl, { timeout: 10000 });
+      const treeRes = await axios.get(treeUrl, { timeout: 120000 });
       const treeItems = Array.isArray(treeRes.data?.tree) ? treeRes.data.tree : [];
 
       const matchingFiles = treeItems

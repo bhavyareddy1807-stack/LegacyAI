@@ -163,7 +163,7 @@ class TestRouterMetadataAndParallelEndpoint:
         assert r1.status_code == 200
         d1 = r1.json()["data"]
         assert d1["cache_hit"] is False
-        assert d1["budget_sec"] == 25.0
+        assert d1["budget_sec"] == 60.0
         assert isinstance(d1["elapsed_ms"], float)
         assert d1["worker"].startswith("worker-")
 

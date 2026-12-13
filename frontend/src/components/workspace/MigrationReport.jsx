@@ -11,6 +11,7 @@ import {
 import { Card } from '../ui/Card';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
+import { computeOutputAccuracy } from '../../utils/accuracy';
 
 function downloadTextFile(filename, content, mimeType = 'text/plain;charset=utf-8') {
   const blob = new Blob([content || ''], { type: mimeType });
@@ -109,6 +110,7 @@ export function MigrationReport({
   const activeRules = activeRun.rules || [];
   const activeUnsupported = activeRun.unsupportedConstructs || [];
   const activeTests = activeRun.testResults || [];
+  const outputAccuracy = computeOutputAccuracy(activeTests, activeRun.testsExecuted);
   const timedTests = activeTests.filter(
     (t) => typeof t.cobol_time_ms === 'number' && typeof t.java_time_ms === 'number'
   );
@@ -162,6 +164,7 @@ export function MigrationReport({
       `Total Test Cases: ${activeRun.testsExecuted ? totalTests : 'Not Executed'}`,
       `Passed Test Cases: ${activeRun.testsExecuted ? passedTests : 'Not Executed'}`,
       `Failed Test Cases: ${activeRun.testsExecuted ? failedTests : 'Not Executed'}`,
+      `Output Accuracy: ${outputAccuracy.label} (${outputAccuracy.subtext})`,
     ];
 
     metadataLines.forEach((line) => {
@@ -376,7 +379,7 @@ export function MigrationReport({
 
         <div className="p-6 space-y-6">
           {/* File & Execution Metadata */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-[#DBEAFE] bg-[#F0F6FF]/60 p-4">
               <p className="text-xs font-medium text-[#475569]">Original COBOL File</p>
               <p className="mt-1 font-mono text-sm font-semibold text-[#0F172A]">
@@ -396,6 +399,12 @@ export function MigrationReport({
               <p className="mt-1 text-sm font-semibold text-[#0F172A]">
                 {overallMigrationStatus}
               </p>
+            </div>
+
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+              <p className="text-xs font-medium text-emerald-700">Output Accuracy</p>
+              <p className="mt-1 text-xl font-bold text-emerald-700">{outputAccuracy.label}</p>
+              <p className="mt-0.5 text-[11px] text-emerald-700/80">{outputAccuracy.subtext}</p>
             </div>
 
             <div className="rounded-xl border border-[#DBEAFE] bg-[#F0F6FF]/60 p-4">
